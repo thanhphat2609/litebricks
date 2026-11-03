@@ -1,0 +1,83 @@
+"""Runtime configuration and on-disk layout."""
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from .errors import InvalidName
+
+ENV_HOME = "LITEBRICKS_HOME"
+_IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]{0,127}$")
+
+
+def norm_ident(value: str, what: str = "name") -> str:
+    """Validate and lowercase an identifier (catalog / schema / table / volume).
+
+    Identifiers are case-insensitive (stored lowercase) like Unity Catalog. The leading
+    double underscore is reserved for internal aliases used by the SQL rewriter.
+    """
+    if not isinstance(value, str):
+        raise InvalidName(f"{what} must be a string")
+    v = value.strip().lower()
+    if not _IDENT_RE.match(v) or v.startswith("__"):
+        raise InvalidName(
+            f"Invalid {what} '{value}': use letters, digits and underscores, "
+            "starting with a letter or single underscore (max 128 chars)"
+        )
+    return v
+
+
+@dataclass(frozen=True)
+class Settings:
+    home: Path
+    host: str = "127.0.0.1"
+    port: int = 8000
+    duckdb_threads: int = 4
+    duckdb_memory_limit: str = "2GB"
+    max_result_rows: int = 10_000
+    max_parallel_runs: int = 4
+    query_timeout_seconds: int = 300
+    auth_disabled: bool = False
+
+    @property
+    def metastore_path(self) -> Path:
+        return self.home / "metastore.db"
+
+    @property
+    def catalogs_dir(self) -> Path:
+        return self.home / "catalogs"
+
+    @property
+    def volumes_dir(self) -> Path:
+        return self.home / "volumes"
+
+    @property
+    def workspace_dir(self) -> Path:
+        return self.home / "workspace"
+
+    @property
+    def runs_dir(self) -> Path:
+        return self.home / "runs"
+
+    def ensure_dirs(self) -> None:
+        for d in (self.home, self.catalogs_dir, self.volumes_dir, self.workspace_dir, self.runs_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+def load_settings(home: str | os.PathLike | None = None, **overrides) -> Settings:
+    """Resolve settings. Priority: explicit arg > $LITEBRICKS_HOME > ./lb_data."""
+    root = Path(home or os.environ.get(ENV_HOME) or "lb_data").expanduser().resolve()
+    s = Settings(home=root, **overrides)
+    s.ensure_dirs()
+    return s
+
+
+def is_within(child: Path, parent: Path) -> bool:
+    """True if `child` resolves to a location inside `parent` (symlink/.. safe)."""
+    try:
+        child.resolve().relative_to(parent.resolve())
+        return True
+    except ValueError:
+        return False

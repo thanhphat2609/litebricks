@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import sys
+
+from . import __version__
+
+
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="litebricks", description="LiteBricks lakehouse")
+    parser.add_argument("--version", action="version", version=f"litebricks {__version__}")
+    parser.add_argument("--home", help="data directory (default: $LITEBRICKS_HOME or ./lb_data)")
+    sub = parser.add_subparsers(dest="command")
+
+    s = sub.add_parser("serve", help="run the API + UI server")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--no-auth", action="store_true",
+                   help="skip login and act as admin (only allowed on a loopback host)")
+    s.add_argument("--no-scheduler", action="store_true", help="do not fire cron schedules")
+
+    t = sub.add_parser("token", help="mint a personal access token (needs access to the data directory)")
+    t.add_argument("--user", default="admin")
+    t.add_argument("--create-user", action="store_true", help="create the user first if missing")
+    t.add_argument("--comment", default="cli")
+
+    sub.add_parser("init", help="create the data directory, default catalog and admin user")
+
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.print_help()
+        return 0
+
+    from .config import load_settings
+    from .runtime import Runtime
+
+    if args.command == "init":
+        rt = Runtime(load_settings(args.home))
+        print(f"Initialised LiteBricks home at {rt.settings.home}")
+        rt.close()
+        return 0
+
+    if args.command == "token":
+        rt = Runtime(load_settings(args.home))
+        try:
+            if args.create_user:
+                rt.catalog.create_user(args.user, exist_ok=True)
+            print(rt.catalog.create_token(rt.principal("admin"), args.user, args.comment))
+        finally:
+            rt.close()
+        return 0
+
+    if args.command == "serve":
+        if args.no_auth and not _is_loopback(args.host):
+            print("Refusing --no-auth on a non-loopback host: anyone who can reach it would be admin.",
+                  file=sys.stderr)
+            return 2
+        import uvicorn
+
+        from .api.app import ADMIN_TOKEN_FILE, create_app
+
+        rt = Runtime(load_settings(args.home, host=args.host, port=args.port, auth_disabled=args.no_auth))
+        app = create_app(rt, run_scheduler=not args.no_scheduler)
+        print(f"LiteBricks {__version__}  home={rt.settings.home}")
+        print(f"  UI/API : http://{args.host}:{args.port}   (API docs: /api/docs)")
+        if args.no_auth:
+            print("  auth   : DISABLED (acting as admin)")
+        else:
+            print(f"  auth   : bearer token; admin token is in {rt.settings.home / ADMIN_TOKEN_FILE}")
+        uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

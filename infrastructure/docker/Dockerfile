@@ -1,0 +1,37 @@
+# LiteBricks image. Build context is the repository root:
+#   docker build -f infrastructure/docker/Dockerfile -t litebricks:local .
+
+# ---- stage 1: build the UI (Node is build-time only) -------------------------------------------------
+FROM node:22-alpine AS ui
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+# vite.config.ts writes to ../src/litebricks/ui/static
+RUN npm run build
+
+# ---- stage 2: python runtime -------------------------------------------------------------------------
+FROM python:3.11-slim AS runtime
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    LITEBRICKS_HOME=/data
+
+WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY src/ ./src/
+COPY --from=ui /build/src/litebricks/ui/static ./src/litebricks/ui/static
+RUN pip install .
+
+# Unprivileged user; /data holds the metastore, Delta tables, secret.key, admin_token and job logs.
+RUN useradd --system --uid 10001 --create-home litebricks \
+    && mkdir -p /data && chown litebricks:litebricks /data
+USER litebricks
+VOLUME ["/data"]
+EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"
+
+# Auth stays ON (never pass --no-auth here: it is refused on non-loopback hosts anyway).
+ENTRYPOINT ["litebricks"]
+CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]

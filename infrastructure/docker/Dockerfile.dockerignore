@@ -1,0 +1,14 @@
+.git
+.venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+*.egg-info
+build
+dist
+lb_data
+.env
+frontend/node_modules
+# rebuilt inside the image by the "ui" stage
+src/litebricks/ui/static
+infrastructure
