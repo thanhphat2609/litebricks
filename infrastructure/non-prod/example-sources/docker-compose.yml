@@ -1,0 +1,99 @@
+# Example source systems for the demo: three small databases the LiteBricks ETL reads from.
+#   MySQL      shop.orders         the web shop's orders
+#   PostgreSQL crm.customers       the CRM's customers (change log: several versions per customer)
+#   SQL Server erp.dbo.products    the ERP's product master
+# Each one is created and filled on first start by the init scripts next to this file (deliberately a little messy:
+# mixed-case text, stray spaces, duplicate customer versions) so the silver layer has real cleaning to do.
+#
+# Start LiteBricks FIRST (../docker-compose.yml): it creates the shared network `litebricks-net`, which this file joins,
+# so LiteBricks reaches the databases by the host names mysql / postgres / sqlserver.
+#
+#   copy .env.example .env
+#   docker compose up -d
+#   docker compose ps -a            # sqlserver-init must show "Exited (0)" when the SQL Server data is loaded
+#   docker compose down -v          # stop and wipe the data (re-created from the init scripts next time)
+
+name: litebricks-sources
+
+networks:
+  default:
+    name: litebricks-net
+    external: true
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-lb_root_pw}
+      MYSQL_DATABASE: shop
+      MYSQL_USER: lb
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-lb_pw}
+    ports:
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3307}:3306"     # host port only for your own SQL client; LiteBricks uses 3306
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-lb_root_pw}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: lb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lb_pw}
+      POSTGRES_DB: crm
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"  # LiteBricks uses 5432
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1: the temporary server used while init scripts run only listens on a socket, so this stays
+      # unhealthy until the data is loaded
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U lb -d crm"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64          # emulated on Apple silicon
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Lb_Str0ng_Pw1}
+    ports:
+      - "127.0.0.1:${MSSQL_HOST_PORT:-14330}:1433"    # LiteBricks uses 1433
+    volumes:
+      - mssql_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  # SQL Server has no init-script folder, so this one-shot container loads init.sql once the server is up.
+  # Safe to run again: it only creates what is missing.
+  sqlserver-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    restart: "no"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Lb_Str0ng_Pw1}
+      LB_PASSWORD: ${MSSQL_LB_PASSWORD:-Lb_Str0ng_Pw1}
+    volumes:
+      - ./sqlserver/init.sql:/init/init.sql:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - /opt/mssql-tools18/bin/sqlcmd -C -b -S sqlserver -U sa -P "$$MSSQL_SA_PASSWORD" -v LB_PASSWORD="$$LB_PASSWORD" -i /init/init.sql
+
+volumes:
+  mysql_data:
+  pg_data:
+  mssql_data:

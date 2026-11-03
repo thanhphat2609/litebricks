@@ -49,9 +49,11 @@ def _normalize_arrow(t: pa.Table) -> pa.Table:
             typ = pa.string()
         elif pa.types.is_large_binary(typ) or pa.types.is_binary_view(typ):
             typ = pa.binary()
+        elif pa.types.is_timestamp(typ) and typ.unit == "ns":  # Delta timestamps are microseconds; DB drivers return ns
+            typ = pa.timestamp("us", tz=typ.tz)
         fields.append(pa.field(f.name, typ, f.nullable))
     new = pa.schema(fields)
-    return t if new.equals(t.schema) else t.cast(new)
+    return t if new.equals(t.schema) else t.cast(new, safe=False)
 
 
 class TableService:

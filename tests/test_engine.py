@@ -376,3 +376,10 @@ def test_describe_uses_sql_type_names(rt, admin):
     cols = {c["name"]: c["type"] for c in rt.tables.describe(admin, "main.default.ty")["columns"]}
     assert cols == {"a": "BIGINT", "b": "INT", "s": "STRING", "d": "DOUBLE", "f": "BOOLEAN", "dt": "DATE",
                     "ts": "TIMESTAMP_NTZ", "m": "DECIMAL(10,2)", "arr": "ARRAY<INT>"}
+
+
+def test_nanosecond_timestamps_from_db_drivers_are_stored_as_microseconds(rt, admin):
+    from datetime import datetime
+    df = pl.DataFrame({"id": [1], "ts": [datetime(2024, 3, 5, 10, 30, 15)]}).with_columns(pl.col("ts").dt.cast_time_unit("ns"))
+    assert rt.tables.write(admin, "main.default.ns_ts", df)["rows"] == 1
+    assert rows(sql(rt, admin, "SELECT ts FROM ns_ts")) == [("2024-03-05T10:30:15",)]

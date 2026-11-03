@@ -7,8 +7,10 @@ infrastructure/
   docker/Dockerfile            multi-stage: Node builds the UI, python:3.11-slim runs the server (non-root, healthcheck)
   docker/Dockerfile.dockerignore
   non-prod/                    local dev / CI / demo, ONE compose file
-    docker-compose.yml         litebricks + profiles: "dbs" (mysql, postgres, sqlserver) and "workers" (queue workers)
+    docker-compose.yml         litebricks + profile "workers" (queue workers)
     .env.example
+    example-sources/           demo source databases (MySQL shop, PostgreSQL crm, SQL Server erp), their init SQL,
+                               the ETL scripts (etl/), and verify.py (runs the happy path through the API)
   prod/multi-vm/               production = master VM + worker VMs (there is no single-VM prod file)
     master/                    API/UI/scheduler + Postgres + Caddy (HTTPS): docker-compose.yml, Caddyfile, .env.example
     worker/                    docker-compose.yml with several queue workers on one VM, .env.example
@@ -22,14 +24,14 @@ infrastructure/
 cd infrastructure\non-prod
 copy .env.example .env
 docker compose up -d --build                      # LiteBricks only, http://127.0.0.1:8000
-docker compose --profile dbs up -d --build        # + MySQL, Postgres, SQL Server for connection testing
 docker compose --profile workers up -d --build    # + queue workers: worker-default, worker-heavy
 docker compose exec litebricks cat /data/admin_token    # sign-in token
 docker compose down -v                            # wipe everything
 ```
 
-With the `dbs` profile, create connections using the service name as host (`mysql`, `postgres`, `sqlserver`) and the
-credentials from `.env`. This is the way to close the "MySQL / SQL Server / Postgres not verified against live servers" gap.
+The demo's source databases are a second compose file: `example-sources/` (start LiteBricks first, it creates the shared network
+`litebricks-net`; then `cd example-sources; copy .env.example .env; docker compose up -d`). LiteBricks reaches them with the host names
+`mysql`, `postgres`, `sqlserver`. The step-by-step demo using them is [docs/DEMO.md](../docs/DEMO.md).
 
 The `workers` profile runs one container per queue on the same machine, sharing the `lb_data` volume, each with its own CPU/RAM slice and
 concurrency (`LB_DEFAULT_*`, `LB_HEAVY_*` in `.env`). To add a queue copy a `worker-*` block in `docker-compose.yml`.

@@ -1,14 +1,12 @@
-# Non-prod: local dev / CI / demo. Builds from source, exposes ports on localhost, and can start
-# throwaway MySQL / Postgres / SQL Server containers to verify the P7 connections against live servers, and queue workers.
+# Non-prod: local dev / CI / demo. Builds from source and exposes the UI on localhost. Optional queue workers.
+# The demo's source databases (MySQL, PostgreSQL, SQL Server) are a separate compose file: example-sources/.
 #
 # NOTE: the `workers` profile needs the planned `litebricks worker` command (PLAN.md P11). Until that exists those
 # containers exit immediately, which is why they are opt-in and a plain `docker compose up` still works.
 #
 #   cp .env.example .env
 #   docker compose up -d --build                      # LiteBricks only      -> http://127.0.0.1:8000
-#   docker compose --profile dbs up -d --build        # + mysql, postgres, sqlserver
 #   docker compose --profile workers up -d --build    # + queue workers (default, heavy), sizes in .env
-#   docker compose --profile dbs --profile workers up -d --build   # everything
 #   docker compose exec litebricks cat /data/admin_token
 #   docker compose down -v                            # stop and wipe all data
 
@@ -73,62 +71,9 @@ services:
       LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_HEAVY_DUCKDB_MEM:-3GB}
       LITEBRICKS_DUCKDB_THREADS: 2
 
-  # ---- optional external databases (profile "dbs"): hostnames inside the network are mysql / postgres / sqlserver
-  mysql:
-    profiles: ["dbs"]
-    image: mysql:8.4
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-lb_root_pw}
-      MYSQL_DATABASE: sales
-      MYSQL_USER: lb
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-lb_pw}
-    ports:
-      - "127.0.0.1:3306:3306"
-    volumes:
-      - mysql_data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-lb_root_pw}"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  postgres:
-    profiles: ["dbs"]
-    image: postgres:16
-    environment:
-      POSTGRES_USER: lb
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lb_pw}
-      POSTGRES_DB: sales
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lb -d sales"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  sqlserver:
-    profiles: ["dbs"]
-    image: mcr.microsoft.com/mssql/server:2022-latest
-    platform: linux/amd64          # no native arm64 image on older tags; runs under emulation on Apple silicon
-    environment:
-      ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Lb_Str0ng_Pw!}
-    ports:
-      - "127.0.0.1:1433:1433"
-    volumes:
-      - mssql_data:/var/opt/mssql
-    healthcheck:
-      test: ["CMD-SHELL", "timeout 3 bash -c '</dev/tcp/127.0.0.1/1433'"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
+networks:
+  default:
+    name: litebricks-net      # example-sources/docker-compose.yml joins this network
 
 volumes:
   lb_data:
-  mysql_data:
-  pg_data:
-  mssql_data:

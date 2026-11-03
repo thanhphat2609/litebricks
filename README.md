@@ -49,7 +49,7 @@ cd infrastructure\non-prod; copy .env.example .env; docker compose up -d --build
 To get back to a ~4 MB source-only folder at any time: `scripts\clean.ps1` (dependencies and caches, about 1 GB) or
 `scripts\clean.ps1 -All` (also the built UI and local data). Everything it removes is recreated by the steps above.
 
-Load sample data for a demo with `python scripts/seed_demo.py`; the step-by-step script is [docs/DEMO.md](docs/DEMO.md).
+The demo (MySQL, PostgreSQL and SQL Server sources, bronze/silver/gold ETL) is step by step in [docs/DEMO.md](docs/DEMO.md); the databases and scripts are in [infrastructure/non-prod/example-sources](infrastructure/non-prod/example-sources).
 
 Sign in with the admin token in `lb_data/admin_token` (or `litebricks token --user admin`).
 For local-only use without login: `litebricks serve --no-auth` (refused on non-loopback hosts).
@@ -100,7 +100,7 @@ and are redacted from query history. Using a connection needs `USE CONNECTION`; 
 ## Tests
 
 ```powershell
-.venv\Scripts\python -m pytest -o addopts="" --basetemp=C:\lbtmp   # backend (155 tests); short basetemp avoids Windows MAX_PATH errors
+.venv\Scripts\python -m pytest -o addopts="" --basetemp=C:\lbtmp   # backend (156 tests); short basetemp avoids Windows MAX_PATH errors
 cd frontend; npm run typecheck
 ```
 

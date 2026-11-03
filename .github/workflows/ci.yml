@@ -33,34 +33,54 @@ jobs:
       - run: npm run build
 
   docker:
-    # Builds the real image, starts it, and runs the demo seed against it (end-to-end smoke test).
+    # Starts the non-prod stack and the three example databases, then runs the demo happy path against them (end-to-end test).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Validate compose files
         run: |
           cp infrastructure/non-prod/.env.example infrastructure/non-prod/.env
-          docker compose -f infrastructure/non-prod/docker-compose.yml --profile dbs --profile workers config -q
+          docker compose -f infrastructure/non-prod/docker-compose.yml --profile workers config -q
+          cp infrastructure/non-prod/example-sources/.env.example infrastructure/non-prod/example-sources/.env
+          docker compose -f infrastructure/non-prod/example-sources/docker-compose.yml config -q
           cp infrastructure/prod/multi-vm/worker/.env.example infrastructure/prod/multi-vm/worker/.env
           docker compose --project-directory infrastructure/prod/multi-vm/worker -f infrastructure/prod/multi-vm/worker/docker-compose.yml config -q
           cp infrastructure/prod/multi-vm/master/.env.example infrastructure/prod/multi-vm/master/.env
           docker compose --project-directory infrastructure/prod/multi-vm/master -f infrastructure/prod/multi-vm/master/docker-compose.yml config -q
           python3 infrastructure/scripts/gen_queues.py --queues default:2,heavy:1 --mem-gb 16 --cpus 8 --dry-run
-      - name: Build image
-        run: docker build -f infrastructure/docker/Dockerfile -t litebricks:ci .
-      - name: Start and wait for healthy
+      - name: Demo scripts in docs/DEMO.md match the files
+        run: python3 infrastructure/non-prod/example-sources/verify.py docs
+      - name: Build and start LiteBricks (non-prod compose)
+        working-directory: infrastructure/non-prod
         run: |
-          docker run -d --name lb -p 8000:8000 litebricks:ci
+          docker compose up -d --build
           for i in $(seq 1 40); do
             curl -fs http://127.0.0.1:8000/api/health && exit 0
             sleep 3
           done
-          docker logs lb
+          docker compose logs litebricks
           exit 1
-      - name: Seed demo data through the API
+      - name: Start the example source databases (MySQL, PostgreSQL, SQL Server)
+        working-directory: infrastructure/non-prod/example-sources
         run: |
-          TOKEN=$(docker exec lb cat /data/admin_token)
-          python3 scripts/seed_demo.py --url http://127.0.0.1:8000 --token "$TOKEN"
+          docker compose up -d
+          code=$(docker wait "$(docker compose ps -aq sqlserver-init)")
+          [ "$code" = "0" ] || { echo "sqlserver-init exited with $code"; docker compose logs sqlserver-init; exit 1; }
+          for svc in mysql postgres sqlserver; do
+            for i in $(seq 1 60); do
+              st=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q $svc)")
+              [ "$st" = "healthy" ] && break
+              sleep 5
+            done
+            echo "$svc: $st"
+            [ "$st" = "healthy" ] || { docker compose logs $svc; exit 1; }
+          done
+      - name: Run the demo happy path against the real databases
+        run: |
+          TOKEN=$(docker compose -f infrastructure/non-prod/docker-compose.yml exec -T litebricks cat /data/admin_token)
+          python3 infrastructure/non-prod/example-sources/verify.py run --token "$TOKEN"
       - name: Container logs on failure
         if: failure()
-        run: docker logs lb
+        run: |
+          docker compose -f infrastructure/non-prod/docker-compose.yml logs --tail 200 litebricks
+          docker compose -f infrastructure/non-prod/example-sources/docker-compose.yml logs --tail 100
