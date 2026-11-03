@@ -11,8 +11,22 @@ DataFrames through Polars, and tables are Delta Lake directories on local disk. 
 
 ![LiteBricks architecture](docs/architecture.svg)
 
-**Planned scale-out (P11, not built):** a master VM (API, UI, scheduler, Postgres) plus worker VMs that consume named queues.
-See [docs/architecture-scale-out.svg](docs/architecture-scale-out.svg) and [infrastructure/docs/multi-vm-setup.md](infrastructure/docs/multi-vm-setup.md).
+### Deployment and scale-out
+
+The diagram above is what runs today (one node). The diagram below is the **planned** production layout (P11, **not built yet**):
+a master VM runs HTTPS (Caddy), the API/UI/scheduler and Postgres; worker VMs run one container per queue (`default`, `heavy`, ...)
+with their own CPU/RAM limits and pull tasks from the master's queue; every VM shares object storage for the Delta tables.
+
+![LiteBricks scale-out architecture (planned)](docs/architecture-scale-out.svg)
+
+| Environment | Provisioned by | Status |
+|---|---|---|
+| Single node, local | `litebricks serve` | works |
+| Non-prod (Docker) | `infrastructure/non-prod/docker-compose.yml`; profiles `dbs` (MySQL, Postgres, SQL Server) and `workers` (queue workers, `LB_*_WORKERS` replicas) | API/UI and `dbs` work; `workers` needs the P11 worker command |
+| Prod master VM | `infrastructure/prod/multi-vm/master` (Caddy, API/UI/scheduler, Postgres) | files written; needs P11 |
+| Prod worker VMs | `infrastructure/prod/multi-vm/worker` (several queue workers per VM), sizing via `infrastructure/scripts/` | files written; needs P11 |
+
+Step-by-step setup: [infrastructure/README.md](infrastructure/README.md) and [infrastructure/docs/multi-vm-setup.md](infrastructure/docs/multi-vm-setup.md).
 
 | Layer | Technology | Role |
 |---|---|---|

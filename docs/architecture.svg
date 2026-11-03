@@ -63,8 +63,8 @@
   <path class="ln" d="M407 376 V430 " marker-end="url(#arr)"/>
   <path class="ln" d="M549 376 V430" marker-end="url(#arr)"/>
   <path class="ln" d="M838 376 V430" marker-end="url(#arr)"/>
-  <text x="560" y="408" class="s">one subprocess per task</text>
-  <text x="826" y="408" text-anchor="end" class="s">ConnectorX · SQLAlchemy</text>
+  <text x="561" y="398" class="s">one subprocess per task</text>
+  <text x="826" y="418" text-anchor="end" class="s">ConnectorX · SQLAlchemy</text>
 
   <!-- Storage row -->
   <rect x="40" y="430" width="880" height="140" rx="12" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
