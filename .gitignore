@@ -22,5 +22,5 @@ admin_token
 .env
 
 # Generated, machine-specific compose files (infrastructure/scripts/gen_queues.py)
-docker-compose.queues.yml
-docker-compose.workers.yml
+docker-compose.queues.generated.yml
+docker-compose.workers.generated.yml

@@ -54,7 +54,7 @@ The seed is safe to re-run (it recreates the demo objects and the `demo_daily_sa
 - **Single node:** fine for GB-scale. The queue/worker-VM scale-out is designed (PLAN.md P11, `infrastructure/docs/multi-vm-setup.md`) but **not built**.
 - **Jobs are OS processes:** privileges are enforced for SQL and the API, but a job script runs with the server's file access.
 - **MySQL / SQL Server / Postgres connections** are implemented but have not been verified against live servers; SQLite is verified end to end.
-- **No TLS built in:** put it behind HTTPS (Caddy in `infrastructure/prod`) for anything beyond localhost.
+- **No TLS built in:** put it behind HTTPS (Caddy in `infrastructure/prod/multi-vm/master`) for anything beyond localhost.
 
 ## Reset
 

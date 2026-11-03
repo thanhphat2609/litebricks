@@ -6,64 +6,67 @@ Everything Docker-related lives here. Build context for the image is the reposit
 infrastructure/
   docker/Dockerfile            multi-stage: Node builds the UI, python:3.11-slim runs the server (non-root, healthcheck)
   docker/Dockerfile.dockerignore
-  non-prod/                    local dev / CI / demo
-    docker-compose.yml         litebricks (built from source) + optional mysql / postgres / sqlserver (profile "dbs")
+  non-prod/                    local dev / CI / demo, ONE compose file
+    docker-compose.yml         litebricks + profiles: "dbs" (mysql, postgres, sqlserver) and "workers" (queue workers)
     .env.example
-  prod/                        server deployment
-    docker-compose.yml         single VM: pinned image + Caddy (automatic HTTPS); only 80/443 published
-    Caddyfile
-    .env.example
-    multi-vm/master/           master VM: API/UI/scheduler + Postgres + Caddy
-    multi-vm/worker/           worker VMs: .env + generated per-queue compose
-  scripts/gen_queues.py        sizes one worker per queue from the machine's CPU/RAM/disk
+  prod/multi-vm/               production = master VM + worker VMs (there is no single-VM prod file)
+    master/                    API/UI/scheduler + Postgres + Caddy (HTTPS): docker-compose.yml, Caddyfile, .env.example
+    worker/                    docker-compose.yml with several queue workers on one VM, .env.example
+  scripts/gen_queues.py        optional: sizes one worker per queue from the machine's CPU/RAM/disk
   docs/multi-vm-setup.md       master + worker VM runbook
 ```
 
 ## Non-prod
 
 ```powershell
-cd infrastructure\non-prod
+cd infrastructure
+on-prod
 copy .env.example .env
-docker compose up -d --build                    # http://127.0.0.1:8000
-docker compose --profile dbs up -d --build      # also starts MySQL, Postgres, SQL Server for connection testing
+docker compose up -d --build                      # LiteBricks only, http://127.0.0.1:8000
+docker compose --profile dbs up -d --build        # + MySQL, Postgres, SQL Server for connection testing
+docker compose --profile workers up -d --build    # + queue workers: worker-default, worker-heavy
 docker compose exec litebricks cat /data/admin_token    # sign-in token
-docker compose down -v                          # wipe everything
+docker compose down -v                            # wipe everything
 ```
 
 With the `dbs` profile, create connections using the service name as host (`mysql`, `postgres`, `sqlserver`) and the
 credentials from `.env`. This is the way to close the "MySQL / SQL Server / Postgres not verified against live servers" gap.
 
+The `workers` profile runs one container per queue on the same machine, sharing the `lb_data` volume, each with its own CPU/RAM slice and
+concurrency (`LB_DEFAULT_*`, `LB_HEAVY_*` in `.env`). To add a queue copy a `worker-*` block in `docker-compose.yml`.
+
 ## Prod
+
+Production is a master VM plus one or more worker VMs: see [docs/multi-vm-setup.md](docs/multi-vm-setup.md).
 
 ```bash
 # CI: docker build -f infrastructure/docker/Dockerfile -t <registry>/litebricks:<tag> . && docker push ...
-cd infrastructure/prod
-cp .env.example .env        # LB_IMAGE, LB_DOMAIN (DNS must point at the host), ACME_EMAIL
-docker compose up -d
-docker compose exec litebricks cat /data/admin_token
+cd infrastructure/prod/multi-vm/master && cp .env.example .env && docker compose up -d     # master VM
+cd infrastructure/prod/multi-vm/worker && cp .env.example .env && docker compose up -d     # each worker VM (several queues per VM)
 ```
 
-Backup (the `lb_data` volume holds `metastore.db`, Delta tables and **`secret.key`**; without the key stored connection
-passwords are unrecoverable):
+Backup the master's `lb_data` volume (holds **`secret.key`**; without it stored connection passwords are unrecoverable) and the Postgres volume:
 
 ```bash
-docker run --rm -v litebricks-prod_lb_data:/data -v "$PWD":/backup alpine tar czf /backup/lb_data-$(date +%F).tgz -C /data .
+docker run --rm -v litebricks-master_lb_data:/data -v "$PWD":/backup alpine tar czf /backup/lb_data-$(date +%F).tgz -C /data .
 ```
 
-## Queues sized from the machine (worker pools)
+## Queues sized from the machine (optional)
 
-`scripts/gen_queues.py` reads the machine's CPU/RAM/free disk (via `docker info`, so Docker Desktop's real limits), keeps a reserve for the OS and
-API/UI, and splits the rest across queues by weight into hard CPU/RAM limits per worker container:
+The committed compose files use fixed slices from `.env`. `scripts/gen_queues.py` can instead read the machine's CPU/RAM/free disk (via `docker info`,
+so Docker Desktop's real limits), keep a reserve for the OS and API/UI, and split the rest across queues by weight into hard CPU/RAM limits.
+It writes git-ignored `*.generated.yml` files:
 
 ```powershell
 python infrastructure\scripts\gen_queues.py --queues default:2,heavy:1,team-x:1 --dry-run   # show the plan
-python infrastructure\scripts\gen_queues.py --queues default:2,heavy:1,team-x:1             # writes non-prod\docker-compose.queues.yml
-cd infrastructure\non-prod
-docker compose -f docker-compose.yml -f docker-compose.queues.yml up -d --build
+python infrastructure\scripts\gen_queues.py --queues default:2,heavy:1,team-x:1             # writes non-prod\docker-compose.queues.generated.yml
+cd infrastructure
+on-prod
+docker compose -f docker-compose.yml -f docker-compose.queues.generated.yml --profile workers up -d --build
 ```
+(Do not combine it with the built-in `worker-default` / `worker-heavy` services: both would start workers on the same queues.)
 
-Multiple VMs (master + workers, queue routing, firewall, verification): [docs/multi-vm-setup.md](docs/multi-vm-setup.md), files in `prod/multi-vm/`.
-**These need the planned `litebricks worker` command (PLAN.md P11); the generated services will not start on v0.1.0.**
+**The workers need the planned `litebricks worker` command (PLAN.md P11). Until it exists, `workers` containers exit immediately on v0.1.0.**
 
 ## Caveats
 

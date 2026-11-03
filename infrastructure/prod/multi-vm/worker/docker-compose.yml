@@ -1,0 +1,70 @@
+# WORKER VM: several queue workers on ONE machine, each with its own CPU/RAM slice and its own concurrency.
+# Workers dial out to the master's Postgres + the shared object storage; no ports are published.
+#
+#   cp .env.example .env            # fill in LB_IMAGE, metastore URL, storage URI, secret key path, sizes
+#   docker compose up -d
+#   docker compose ps
+#
+# Add a queue: copy a `worker-*` block, change the service name, LITEBRICKS_QUEUE and the command's --queue/--concurrency.
+# Auto-size the slices from this VM's real CPU/RAM instead of editing numbers by hand:
+#   python3 ../../../scripts/gen_queues.py --target worker-vm --queues default:1,heavy:2
+#   docker compose -f docker-compose.workers.generated.yml up -d
+#
+# Requires the planned P11 code (`litebricks worker`); not runnable against v0.1.0. See infrastructure/docs/multi-vm-setup.md.
+
+name: litebricks-worker
+
+x-worker-env: &worker-env
+  LITEBRICKS_HOME: /scratch
+  LITEBRICKS_METASTORE_URL: ${LITEBRICKS_METASTORE_URL:?set in .env (use the limited lb_worker role)}
+  LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env}
+  LITEBRICKS_SECRET_KEY_FILE: /run/secrets/lb_secret_key
+  LITEBRICKS_MASTER: ${LB_MASTER_HOST:?set in .env}
+
+x-worker: &worker
+  image: ${LB_IMAGE:?set LB_IMAGE in .env}
+  restart: unless-stopped
+  secrets: [lb_secret_key]
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  worker-default:
+    <<: *worker
+    command: ["worker", "--queue", "default", "--concurrency", "${LB_DEFAULT_CONCURRENCY:-3}"]
+    cpus: ${LB_DEFAULT_CPUS:-3}
+    mem_limit: ${LB_DEFAULT_MEM:-5g}
+    memswap_limit: ${LB_DEFAULT_MEM:-5g}        # no swap: a runaway job is OOM-killed, not the VM
+    environment:
+      <<: *worker-env
+      LITEBRICKS_QUEUE: default
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_DEFAULT_DUCKDB_MEM:-1100MB}   # per task process
+      LITEBRICKS_DUCKDB_THREADS: 1
+    volumes:
+      - scratch-default:/scratch
+
+  worker-heavy:
+    <<: *worker
+    command: ["worker", "--queue", "heavy", "--concurrency", "${LB_HEAVY_CONCURRENCY:-1}"]
+    cpus: ${LB_HEAVY_CPUS:-4}
+    mem_limit: ${LB_HEAVY_MEM:-8g}
+    memswap_limit: ${LB_HEAVY_MEM:-8g}
+    environment:
+      <<: *worker-env
+      LITEBRICKS_QUEUE: heavy
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_HEAVY_DUCKDB_MEM:-5GB}
+      LITEBRICKS_DUCKDB_THREADS: 4
+    volumes:
+      - scratch-heavy:/scratch
+
+secrets:
+  lb_secret_key:
+    file: ${LB_SECRET_KEY_PATH:?path to a copy of the master's secret.key}
+
+volumes:
+  scratch-default:
+  scratch-heavy:

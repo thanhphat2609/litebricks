@@ -76,14 +76,20 @@ Install Docker, then copy `secret.key` from the master to `/etc/litebricks/secre
 cd litebricks/infrastructure/prod/multi-vm/worker
 cp .env.example .env            # LB_IMAGE (same tag as master), LB_MASTER_HOST, LITEBRICKS_METASTORE_URL (lb_worker), LITEBRICKS_STORAGE_URI, LB_SECRET_KEY_PATH
 
-# size the queues from THIS VM's CPU/RAM/disk (weights: heavy gets twice the share of default)
+# Option A: the committed docker-compose.yml. One VM runs several queues (worker-default, worker-heavy), each its own
+# container with its own CPU/RAM slice. Tune the slices in .env (LB_DEFAULT_CPUS/MEM/CONCURRENCY, LB_HEAVY_*).
+docker compose up -d
+docker compose ps
+
+# Option B: let the VM size the slices itself (weights: heavy gets twice the share of default)
 python3 ../../../scripts/gen_queues.py --target worker-vm --queues default:1,heavy:2
-docker compose -f docker-compose.workers.yml up -d
-docker compose -f docker-compose.workers.yml ps
+docker compose -f docker-compose.workers.generated.yml up -d
 ```
 
-`--reserve` (default 10 %) keeps CPU/RAM for the OS; the rest is split by weight. Each worker container gets hard CPU and RAM limits and no swap,
-so a runaway job is killed instead of starving the VM. Re-run the generator after resizing the VM. To make a VM serve a single queue, pass one name.
+Option A is the file to read and review; to add a queue copy a `worker-*` block in it. Option B rewrites the numbers from `docker`/OS-detected
+resources: `--reserve` (default 10 %) keeps CPU/RAM for the OS and the rest is split by weight. Either way each worker container gets hard CPU and RAM
+limits and no swap, so a runaway job is killed instead of starving the VM. Re-run the generator after resizing the VM. To make a VM serve a single queue, pass one name.
+Do not run A and B together on the same VM (they would start duplicate workers).
 
 ## 4. Verify
 

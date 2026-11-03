@@ -33,7 +33,7 @@ cd frontend; npm install; npm run build; cd ..     # builds the UI into src/lite
 .venv\Scripts\python -m litebricks serve           # http://127.0.0.1:8000
 ```
 
-With Docker instead (see [infrastructure/](infrastructure/README.md); `non-prod/` for dev/demo, `prod/` for HTTPS deployment):
+With Docker instead (see [infrastructure/](infrastructure/README.md); `non-prod/` for dev/demo, `prod/multi-vm/` for the master + worker VM deployment with HTTPS):
 
 ```powershell
 cd infrastructure\non-prod; copy .env.example .env; docker compose up -d --build

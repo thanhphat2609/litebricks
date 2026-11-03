@@ -1,13 +1,31 @@
 # Non-prod: local dev / CI / demo. Builds from source, exposes ports on localhost, and can start
-# throwaway MySQL / Postgres / SQL Server containers to verify the P7 connections against live servers.
+# throwaway MySQL / Postgres / SQL Server containers to verify the P7 connections against live servers, and queue workers.
+#
+# NOTE: the `workers` profile needs the planned `litebricks worker` command (PLAN.md P11). Until that exists those
+# containers exit immediately, which is why they are opt-in and a plain `docker compose up` still works.
 #
 #   cp .env.example .env
 #   docker compose up -d --build                      # LiteBricks only      -> http://127.0.0.1:8000
 #   docker compose --profile dbs up -d --build        # + mysql, postgres, sqlserver
+#   docker compose --profile workers up -d --build    # + queue workers (default, heavy), sizes in .env
+#   docker compose --profile dbs --profile workers up -d --build   # everything
 #   docker compose exec litebricks cat /data/admin_token
 #   docker compose down -v                            # stop and wipe all data
 
 name: litebricks-nonprod
+
+x-worker-env: &worker-env
+  LITEBRICKS_HOME: /data
+
+x-worker: &worker
+  image: litebricks:local
+  profiles: ["workers"]
+  restart: unless-stopped
+  volumes:
+    - lb_data:/data
+  depends_on:
+    litebricks:
+      condition: service_healthy
 
 services:
   litebricks:
@@ -22,6 +40,32 @@ services:
     volumes:
       - lb_data:/data
     restart: unless-stopped
+
+  # ---- queue workers (profile "workers"): same machine, shared lb_data volume, each queue has its own CPU/RAM slice.
+  # Add a queue: copy a block below. Or size them from this machine: python ../scripts/gen_queues.py --queues default:2,heavy:1
+  worker-default:
+    <<: *worker
+    command: ["worker", "--queue", "default", "--concurrency", "${LB_DEFAULT_CONCURRENCY:-2}"]
+    cpus: ${LB_DEFAULT_CPUS:-2}
+    mem_limit: ${LB_DEFAULT_MEM:-3g}
+    memswap_limit: ${LB_DEFAULT_MEM:-3g}
+    environment:
+      <<: *worker-env
+      LITEBRICKS_QUEUE: default
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_DEFAULT_DUCKDB_MEM:-1GB}
+      LITEBRICKS_DUCKDB_THREADS: 1
+
+  worker-heavy:
+    <<: *worker
+    command: ["worker", "--queue", "heavy", "--concurrency", "${LB_HEAVY_CONCURRENCY:-1}"]
+    cpus: ${LB_HEAVY_CPUS:-2}
+    mem_limit: ${LB_HEAVY_MEM:-4g}
+    memswap_limit: ${LB_HEAVY_MEM:-4g}
+    environment:
+      <<: *worker-env
+      LITEBRICKS_QUEUE: heavy
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_HEAVY_DUCKDB_MEM:-3GB}
+      LITEBRICKS_DUCKDB_THREADS: 2
 
   # ---- optional external databases (profile "dbs"): hostnames inside the network are mysql / postgres / sqlserver
   mysql:

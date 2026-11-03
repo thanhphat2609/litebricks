@@ -30,8 +30,8 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 MIN_QUEUE_MEM_MIB = 1024
 HERE = Path(__file__).resolve().parent
 DEFAULT_OUT = {
-    "nonprod": HERE.parent / "non-prod" / "docker-compose.queues.yml",
-    "worker-vm": HERE.parent / "prod" / "multi-vm" / "worker" / "docker-compose.workers.yml",
+    "nonprod": HERE.parent / "non-prod" / "docker-compose.queues.generated.yml",
+    "worker-vm": HERE.parent / "prod" / "multi-vm" / "worker" / "docker-compose.workers.generated.yml",
 }
 
 
@@ -127,7 +127,8 @@ def render(rows, target: str, master_host: str) -> str:
                 f"      LITEBRICKS_DUCKDB_THREADS: {r['duckdb_threads']}",
                 f"      LITEBRICKS_DISK_BUDGET_MB: {r['disk_mib']}   # advisory: Docker cannot hard-limit disk"]
         if target == "nonprod":
-            out += ["      LITEBRICKS_HOME: /data", "    volumes:", "      - lb_data:/data",
+            out += ["      LITEBRICKS_HOME: /data", "    profiles: [\"workers\"]",
+                    "    volumes:", "      - lb_data:/data",
                     "    depends_on:", "      litebricks:", "        condition: service_healthy"]
         else:
             out += ["      LITEBRICKS_HOME: /scratch",
