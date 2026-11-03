@@ -7,8 +7,7 @@ Everything in the script was run against a real server (local Python); the Docke
 | # | Step | Command (PowerShell, repo root) | You should see |
 |---|---|---|---|
 | 1 | Prerequisites | Docker Desktop running (give it >= 4 GB RAM), Python 3 for the seed script, port 8000 free | `docker version` prints client and server |
-| 2 | Get the code | `git clone https://github.com/thanhphat2609/litebricks; cd litebricks\infrastructure
-on-prod` | |
+| 2 | Get the code | `git clone https://github.com/thanhphat2609/litebricks; cd litebricks\infrastructure\non-prod` | |
 | 3 | Config | `copy .env.example .env` | nothing to edit for the demo |
 | 4 | Build and start | `docker compose up -d --build` | first build takes several minutes (Node builds the UI, then pip installs) |
 | 5 | Wait for healthy | `docker compose ps` | `litebricks` shows `healthy` (up to ~30 s after start) |
@@ -21,7 +20,7 @@ The seed is safe to re-run (it recreates the demo objects and the `demo_daily_sa
 **Do not start the `workers` profile for the demo:** it needs the `litebricks worker` command, which is not built yet.
 
 Without Docker (local Python): `python -m venv .venv`, `.venv\Scripts\python -m pip install -e ".[dev]"`, `cd frontend; npm install; npm run build; cd ..`,
-`.venv\Scripts\python -m litebricks serve`, then in a second terminal `.venv\Scripts\python scripts\seed_demo.py` (token in `lb_datadmin_token`).
+`.venv\Scripts\python -m litebricks serve`, then in a second terminal `.venv\Scripts\python scripts\seed_demo.py` (token in `lb_data\admin_token`).
 
 ## Part B. Presenting (about 10 minutes)
 
@@ -43,8 +42,7 @@ If something fails live: re-run the seed (step 7) and refresh; `docker compose r
 
 1. `python infrastructure\scripts\worker_capacity.py` shows the machine (as Docker sees it) and the maximum workers per queue for the default slices.
 2. Try plans: `... --workers default=3,heavy=1` prints FITS or DOES NOT FIT and the parallel task count (workers x concurrency).
-3. Change the counts in `infrastructure
-on-prod\.env` (`LB_DEFAULT_WORKERS`, `LB_HEAVY_WORKERS`) or per run with
+3. Change the counts in `infrastructure\non-prod\.env` (`LB_DEFAULT_WORKERS`, `LB_HEAVY_WORKERS`) or per run with
    `docker compose --profile workers up -d --scale worker-heavy=3`, then `docker compose ps` lists each worker container.
 4. Message: queues are pools; capacity grows by adding workers (same VM now, more VMs in prod) and each worker has hard CPU/RAM limits.
 

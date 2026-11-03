@@ -19,8 +19,7 @@ infrastructure/
 ## Non-prod
 
 ```powershell
-cd infrastructure
-on-prod
+cd infrastructure\non-prod
 copy .env.example .env
 docker compose up -d --build                      # LiteBricks only, http://127.0.0.1:8000
 docker compose --profile dbs up -d --build        # + MySQL, Postgres, SQL Server for connection testing
@@ -69,8 +68,7 @@ It writes git-ignored `*.generated.yml` files:
 ```powershell
 python infrastructure\scripts\gen_queues.py --queues default:2,heavy:1,team-x:1 --dry-run   # show the plan
 python infrastructure\scripts\gen_queues.py --queues default:2,heavy:1,team-x:1             # writes non-prod\docker-compose.queues.generated.yml
-cd infrastructure
-on-prod
+cd infrastructure\non-prod
 docker compose -f docker-compose.yml -f docker-compose.queues.generated.yml --profile workers up -d --build
 ```
 (Do not combine it with the built-in `worker-default` / `worker-heavy` services: both would start workers on the same queues.)

@@ -94,7 +94,7 @@ and are redacted from query history. Using a connection needs `USE CONNECTION`; 
 | Jobs: multi-task DAG, retries, timeouts, cancel, cron + timezone, logs, run-as-owner | yes |
 | UI: categorised sidebar, Catalog Explorer, Connections, SQL Editor, Workspace editor, Jobs / Job runs, History, Compute, Admin; light / dark / system theme | yes |
 | Connections to MySQL / SQL Server / PostgreSQL / SQLite (`lb.read_sql`, `lb.connection`, `CREATE CONNECTION`), encrypted secrets | yes (SQLite verified end-to-end; the other three **not yet verified against live servers**) |
-| Docker image + compose for non-prod / prod (`infrastructure/`) | written, **not yet built or run** |
+| Docker image (`infrastructure/docker`) and non-prod compose | image built and started with the seed in CI; compose scaling/`workers` profile **not run on a Docker machine**; prod multi-VM files **not run** |
 | Running scripts from a laptop (remote client), notebooks, Postgres metastore | not yet (see PLAN.md section 8) |
 
 ## Tests
