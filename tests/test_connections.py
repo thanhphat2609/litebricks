@@ -2,7 +2,6 @@ import json
 import sqlite3
 from urllib.parse import unquote, urlsplit
 
-import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 

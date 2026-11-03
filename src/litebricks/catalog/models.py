@@ -7,7 +7,6 @@ from pydantic import BaseModel
 
 ACCOUNT_USERS = "account users"
 
-SecurableType = Literal["METASTORE", "CATALOG", "SCHEMA", "TABLE", "VOLUME"]
 TableType = Literal["MANAGED", "EXTERNAL", "VIEW"]
 
 

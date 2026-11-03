@@ -14,7 +14,7 @@ from deltalake import DeltaTable, write_deltalake
 
 from ..catalog.models import Principal, TableInfo
 from ..config import is_within
-from ..errors import AlreadyExists, BadRequest, NotFound, UnsupportedSql
+from ..errors import AlreadyExists, BadRequest, NotFound
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
@@ -192,9 +192,6 @@ class TableService:
              limit: int | None = None) -> pl.DataFrame:
         lf = self.scan(p, full_name, version)
         return (lf.head(limit) if limit is not None else lf).collect()
-
-    def preview(self, p: Principal, full_name: str, limit: int = 100) -> pl.DataFrame:
-        return self.read(p, full_name, limit=max(1, min(limit, 10_000)))
 
     # ------------------------------------------------------------------ metadata
     def describe(self, p: Principal, full_name: str) -> dict:

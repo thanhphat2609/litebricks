@@ -145,11 +145,6 @@ class Evaluator:
         if schema is not None:
             self.require("USE SCHEMA", "SCHEMA", f"{catalog}.{schema}")
 
-    def require_access(self, privilege: str, stype: str, full_name: str) -> None:
-        parts = full_name.split(".")
-        self.require_usage(parts[0], parts[1])
-        self.require(privilege, stype, full_name)
-
 
 def validate_grant(stype: str, privilege: str) -> str:
     priv = normalize_privilege(privilege)

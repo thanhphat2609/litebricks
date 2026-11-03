@@ -145,7 +145,6 @@ class Metastore:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._init_lock = threading.Lock()
-        self._extra_ddl: list[str] = []
         with self._init_lock:
             conn = self._connect()
             try:

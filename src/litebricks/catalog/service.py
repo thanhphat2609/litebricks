@@ -427,16 +427,6 @@ class CatalogService:
             raise NotFound(f"Volume '{c}.{s}.{v}' does not exist")
         return VolumeInfo(full_name=f"{c}.{s}.{v}", **dict(row))
 
-    def get_volume(self, p: Principal, full_name: str) -> VolumeInfo:
-        c, s, v = split_name(full_name, 3, "volume")
-        ev = self.authz(p)
-        ev.require_usage(c, s)
-        info = self._volume(c, s, v)
-        fn = info.full_name
-        if not (ev.has("READ VOLUME", "VOLUME", fn) or ev.has("WRITE VOLUME", "VOLUME", fn)):
-            raise PermissionDenied(f"User '{p.name}' does not have READ VOLUME on volume '{fn}'")
-        return info
-
     def list_volumes(self, p: Principal, catalog: str, schema: str) -> list[VolumeInfo]:
         c, s = norm_ident(catalog, "catalog name"), norm_ident(schema, "schema name")
         ev = self.authz(p)

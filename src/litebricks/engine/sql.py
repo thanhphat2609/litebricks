@@ -33,12 +33,10 @@ from sqlglot.errors import SqlglotError
 
 from ..catalog.models import Principal
 from ..catalog.permissions import Evaluator
-from ..catalog.service import split_name
 from ..catalog.store import utcnow
 from ..config import norm_ident
 from ..errors import (AlreadyExists, BadRequest, LiteBricksError, NotFound, PermissionDenied,
                       UnsupportedSql)
-from .tables import to_arrow
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
