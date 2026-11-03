@@ -9,20 +9,7 @@ See [PLAN.md](PLAN.md) for design decisions and honest limits.
 One Python process (FastAPI) serves the React UI and the REST API, and runs jobs as subprocesses. SQL goes through DuckDB,
 DataFrames through Polars, and tables are Delta Lake directories on local disk. Only the catalog metadata lives in SQLite.
 
-```
- Browser UI (React + TypeScript + Vite SPA, served as static files by FastAPI)
-      │  REST /api/...   (bearer token auth)
- ┌────▼──────────────────────────── litebricks server (FastAPI, 1 process) ─────────────────────────────┐
- │  Auth (users + PAT) │ Catalog service   │ SQL service       │ Jobs service    │ Workspace │ Connections│
- │                     │ (grants, lineage, │ (sqlglot parse →  │ (DAG, retries,  │ (files)   │ (encrypted │
- │                     │  audit)           │  privilege check →│  cron, logs)    │           │  secrets)  │
- │                     │                   │  DuckDB)          │                 │           │            │
- └─────────────────────┴────────┬──────────┴────────┬──────────┴───────┬─────────┴───────────┴─────┬──────┘
-                                │                   │                  │ one OS subprocess per task │ ConnectorX / SQLAlchemy
-                       <home>/metastore.db     Delta tables       user .py files               MySQL · SQL Server
-                       (SQLite)                (delta-rs)         `import litebricks as lb`    Postgres · SQLite
-                                                                  (Polars / DuckDB via SDK)
-```
+![LiteBricks architecture](docs/architecture.svg)
 
 | Layer | Technology | Role |
 |---|---|---|
