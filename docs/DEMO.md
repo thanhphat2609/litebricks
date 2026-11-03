@@ -39,6 +39,18 @@ Have ready: the browser signed in, a terminal in the repo root, and the admin to
 
 If something fails live: re-run the seed (step 7) and refresh; `docker compose restart litebricks` is the next fix; `docker compose down -v` then Part A is the full reset.
 
+## Part D. "How many workers can we run?" (capacity demo)
+
+1. `python infrastructure\scripts\worker_capacity.py` shows the machine (as Docker sees it) and the maximum workers per queue for the default slices.
+2. Try plans: `... --workers default=3,heavy=1` prints FITS or DOES NOT FIT and the parallel task count (workers x concurrency).
+3. Change the counts in `infrastructure
+on-prod\.env` (`LB_DEFAULT_WORKERS`, `LB_HEAVY_WORKERS`) or per run with
+   `docker compose --profile workers up -d --scale worker-heavy=3`, then `docker compose ps` lists each worker container.
+4. Message: queues are pools; capacity grows by adding workers (same VM now, more VMs in prod) and each worker has hard CPU/RAM limits.
+
+**Be upfront:** the containers start but exit until the `litebricks worker` command (PLAN.md P11) is implemented, so this shows the sizing and
+scaling mechanics, not jobs actually being routed to queues.
+
 ## Part C. Optional extras (only if rehearsed)
 
 - **Real databases:** `docker compose --profile dbs up -d` starts MySQL, Postgres and SQL Server (credentials in `.env`). Add a connection in the

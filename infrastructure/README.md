@@ -35,6 +35,15 @@ credentials from `.env`. This is the way to close the "MySQL / SQL Server / Post
 The `workers` profile runs one container per queue on the same machine, sharing the `lb_data` volume, each with its own CPU/RAM slice and
 concurrency (`LB_DEFAULT_*`, `LB_HEAVY_*` in `.env`). To add a queue copy a `worker-*` block in `docker-compose.yml`.
 
+**How many workers?** Set `LB_DEFAULT_WORKERS` / `LB_HEAVY_WORKERS` in `.env` (or `docker compose --profile workers up -d --scale worker-heavy=3`).
+The slice (`LB_*_CPUS`, `LB_*_MEM`) applies **per worker**, so total use = workers x slice. Check what fits before you start:
+
+```powershell
+python infrastructure\scripts\worker_capacity.py                                         # max workers per queue on this machine
+python infrastructure\scripts\worker_capacity.py --workers default=3,heavy=1             # FITS / DOES NOT FIT + parallel task count
+```
+Parallel tasks per queue = workers x concurrency (`LB_*_CONCURRENCY`). The script reads the CPU/RAM Docker Desktop actually grants (Settings > Resources).
+
 ## Prod
 
 Production is a master VM plus one or more worker VMs: see [docs/multi-vm-setup.md](docs/multi-vm-setup.md).
