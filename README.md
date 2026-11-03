@@ -6,33 +6,23 @@ See [PLAN.md](PLAN.md) for design decisions and honest limits.
 
 ## Architecture
 
-One Python process (FastAPI) serves the React UI and the REST API, and runs jobs as subprocesses. SQL goes through DuckDB,
-DataFrames through Polars, and tables are Delta Lake directories on local disk. Only the catalog metadata lives in SQLite.
+![LiteBricks production architecture](docs/architecture.svg)
 
-![LiteBricks architecture](docs/architecture.svg)
+Users reach a **master VM** over HTTPS (Caddy). The master runs the LiteBricks server (FastAPI, React UI, scheduler, with auth, catalog,
+SQL, jobs, workspace and connections services) and Postgres. **Worker VMs** run one container per named queue (`default`, `heavy`, ...)
+with their own CPU/RAM limits, pull tasks from the master's queue, and read and write Delta tables in shared object storage.
+SQL goes through DuckDB and DataFrames through Polars.
 
-### Deployment and scale-out
-
-The diagram above is what runs today (one node). The diagram below is the **planned** production layout (P11, **not built yet**):
-a master VM runs HTTPS (Caddy), the API/UI/scheduler and Postgres; worker VMs run one container per queue (`default`, `heavy`, ...)
-with their own CPU/RAM limits and pull tasks from the master's queue; every VM shares object storage for the Delta tables.
-
-![LiteBricks scale-out architecture (planned)](docs/architecture-scale-out.svg)
-
-| Environment | Provisioned by | Status |
-|---|---|---|
-| Single node, local | `litebricks serve` | works |
-| Non-prod (Docker) | `infrastructure/non-prod/docker-compose.yml`; profiles `dbs` (MySQL, Postgres, SQL Server) and `workers` (queue workers, `LB_*_WORKERS` replicas) | API/UI and `dbs` work; `workers` needs the P11 worker command |
-| Prod master VM | `infrastructure/prod/multi-vm/master` (Caddy, API/UI/scheduler, Postgres) | files written; needs P11 |
-| Prod worker VMs | `infrastructure/prod/multi-vm/worker` (several queue workers per VM), sizing via `infrastructure/scripts/` | files written; needs P11 |
-
-Step-by-step setup: [infrastructure/README.md](infrastructure/README.md) and [infrastructure/docs/multi-vm-setup.md](infrastructure/docs/multi-vm-setup.md).
+**Status:** today (v0.1.0) the whole master box runs as one process on one machine, with SQLite for the catalog and Delta tables on local disk,
+and jobs run as subprocesses on that machine. Postgres, the queues and worker VMs, and object storage are the planned P11 work
+([PLAN.md](PLAN.md)); the Docker files for them are in [infrastructure/](infrastructure/README.md) but need that code before they run
+(setup: [multi-vm-setup.md](infrastructure/docs/multi-vm-setup.md)).
 
 | Layer | Technology | Role |
 |---|---|---|
 | UI | React, TypeScript, Vite, Monaco | Catalog Explorer, SQL Editor, Workspace, Jobs, Connections (Node is build-time only) |
 | API | FastAPI + uvicorn | `/api/2.1/unity-catalog/*`, `/api/2.1/jobs/*`, `/api/2.0/sql/*`, `/api/2.0/workspace/*`, `/api/health` |
-| Catalog | SQLite (`metastore.db`) | 3-level namespace, grants + inheritance, lineage, audit, connections |
+| Catalog | SQLite (`metastore.db`) today, Postgres planned | 3-level namespace, grants + inheritance, lineage, audit, connections |
 | SQL engine | sqlglot + DuckDB | Parse, check privileges, run over lazy Arrow views of the Delta tables |
 | DataFrames | Polars | Spark's role, exposed to scripts through the `litebricks` SDK |
 | Storage | Delta Lake (`deltalake`) | ACID, time travel, history; managed and external tables, volumes |

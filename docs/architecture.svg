@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" font-family="Segoe UI, Helvetica, Arial, sans-serif">
-  <title>LiteBricks architecture</title>
-  <desc>Browser UI calls a single FastAPI server containing auth, catalog, SQL, jobs, workspace and connections services, backed by a SQLite metastore, Delta Lake tables, job subprocesses and external databases.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 700" width="960" height="700" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title>LiteBricks production architecture</title>
+  <desc>Users reach a master VM over HTTPS. The master runs Caddy, the LiteBricks server (auth, catalog, SQL, jobs, workspace, connections) and Postgres. Worker VMs run one container per named queue, pull tasks from the master and read and write Delta tables in shared object storage. External databases are reached through connections.</desc>
   <defs>
-    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 z" fill="#475569"/>
     </marker>
     <style>
@@ -10,83 +10,101 @@
       .s{font-size:12px;fill:#475569}
       .h{font-size:12px;fill:#334155;font-weight:700;letter-spacing:.06em}
       .ln{stroke:#475569;stroke-width:1.6;fill:none}
+      .dash{stroke:#475569;stroke-width:1.6;fill:none;stroke-dasharray:6 4}
     </style>
   </defs>
-  <rect width="960" height="600" rx="14" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="480" y="36" text-anchor="middle" style="font-size:20px;font-weight:700;fill:#0f172a">LiteBricks architecture</text>
-  <text x="480" y="56" text-anchor="middle" class="s">single node · one Python process · no JVM, no cluster</text>
+  <rect width="960" height="700" rx="14" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="480" y="34" text-anchor="middle" style="font-size:20px;font-weight:700;fill:#0f172a">LiteBricks production architecture</text>
+  <text x="480" y="54" text-anchor="middle" class="s">master VM + worker VMs · DuckDB, Polars and Delta Lake · no JVM, no Spark cluster</text>
 
-  <!-- Browser -->
-  <rect x="280" y="76" width="400" height="62" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
-  <text x="480" y="102" text-anchor="middle" class="t">Browser UI</text>
-  <text x="480" y="122" text-anchor="middle" class="s">React · TypeScript · Vite · Monaco (static files)</text>
+  <!-- users -->
+  <rect x="360" y="70" width="240" height="40" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="480" y="95" text-anchor="middle" class="t">Users · Browser UI / REST API</text>
+  <path class="ln" d="M480 110 V134" marker-end="url(#a)"/>
+  <text x="494" y="127" class="s">HTTPS 443</text>
 
-  <path class="ln" d="M480 138 V176" marker-end="url(#arr)"/>
-  <text x="494" y="162" class="s">REST /api/… · bearer token</text>
+  <!-- master -->
+  <rect x="40" y="134" width="880" height="280" rx="12" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
+  <text x="58" y="156" class="h">MASTER VM</text>
 
-  <!-- Server -->
-  <rect x="40" y="176" width="880" height="200" rx="12" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
-  <text x="58" y="198" class="h">LITEBRICKS SERVER  (FastAPI + uvicorn, 1 process)</text>
+  <rect x="58" y="172" width="120" height="58" rx="8" fill="#e2e8f0" stroke="#64748b"/>
+  <text x="118" y="196" text-anchor="middle" class="t">Caddy</text>
+  <text x="118" y="215" text-anchor="middle" class="s">TLS · load balancer</text>
+  <path class="ln" d="M178 201 H196" marker-end="url(#a)"/>
 
-  <g>
-    <rect x="58"  y="214" width="130" height="64" rx="8" fill="#ede9fe" stroke="#7c3aed"/>
-    <text x="123" y="240" text-anchor="middle" class="t">Auth</text>
-    <text x="123" y="260" text-anchor="middle" class="s">users · tokens</text>
+  <rect x="196" y="172" width="490" height="178" rx="10" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="210" y="192" class="h">LITEBRICKS SERVER  (FastAPI · React UI · scheduler)</text>
+  <rect x="210" y="202" width="150" height="50" rx="8" fill="#ede9fe" stroke="#7c3aed"/>
+  <text x="285" y="224" text-anchor="middle" class="t">Auth</text>
+  <text x="285" y="242" text-anchor="middle" class="s">users · tokens</text>
+  <rect x="370" y="202" width="150" height="50" rx="8" fill="#dcfce7" stroke="#16a34a"/>
+  <text x="445" y="224" text-anchor="middle" class="t">Catalog</text>
+  <text x="445" y="242" text-anchor="middle" class="s">grants · lineage · audit</text>
+  <rect x="530" y="202" width="144" height="50" rx="8" fill="#fef9c3" stroke="#ca8a04"/>
+  <text x="602" y="224" text-anchor="middle" class="t">SQL service</text>
+  <text x="602" y="242" text-anchor="middle" class="s">sqlglot → DuckDB</text>
+  <rect x="210" y="260" width="150" height="50" rx="8" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="285" y="282" text-anchor="middle" class="t">Jobs</text>
+  <text x="285" y="300" text-anchor="middle" class="s">DAG · cron · queues</text>
+  <rect x="370" y="260" width="150" height="50" rx="8" fill="#fce7f3" stroke="#db2777"/>
+  <text x="445" y="282" text-anchor="middle" class="t">Workspace</text>
+  <text x="445" y="300" text-anchor="middle" class="s">user .py files</text>
+  <rect x="530" y="260" width="144" height="50" rx="8" fill="#cffafe" stroke="#0891b2"/>
+  <text x="602" y="282" text-anchor="middle" class="t">Connections</text>
+  <text x="602" y="300" text-anchor="middle" class="s">encrypted secrets</text>
+  <text x="210" y="334" class="s">Engines: DuckDB (SQL) · Polars (DataFrames) · privilege check on every query</text>
 
-    <rect x="200" y="214" width="130" height="64" rx="8" fill="#dcfce7" stroke="#16a34a"/>
-    <text x="265" y="240" text-anchor="middle" class="t">Catalog</text>
-    <text x="265" y="260" text-anchor="middle" class="s">grants · lineage · audit</text>
+  <rect x="704" y="172" width="198" height="178" rx="10" fill="#ede9fe" stroke="#7c3aed"/>
+  <text x="803" y="196" text-anchor="middle" class="t">Postgres</text>
+  <text x="803" y="222" text-anchor="middle" class="s">catalog metadata</text>
+  <text x="803" y="242" text-anchor="middle" class="s">grants · lineage · audit</text>
+  <text x="803" y="262" text-anchor="middle" class="s">connections (encrypted)</text>
+  <text x="803" y="282" text-anchor="middle" class="s">task_runs: the queues</text>
+  <text x="803" y="314" text-anchor="middle" class="s">private network only</text>
+  <path class="ln" d="M686 261 H704" marker-end="url(#a)"/>
 
-    <rect x="342" y="214" width="130" height="64" rx="8" fill="#fef9c3" stroke="#ca8a04"/>
-    <text x="407" y="240" text-anchor="middle" class="t">SQL service</text>
-    <text x="407" y="260" text-anchor="middle" class="s">sqlglot → DuckDB</text>
+  <text x="58" y="374" class="s">Each task names a compute pool; the master puts a PENDING row on that pool's queue and orders the DAG.</text>
+  <text x="58" y="394" class="s">Workers dial out to Postgres (limited role), so worker VMs need no inbound ports.</text>
 
-    <rect x="484" y="214" width="130" height="64" rx="8" fill="#ffedd5" stroke="#ea580c"/>
-    <text x="549" y="240" text-anchor="middle" class="t">Jobs</text>
-    <text x="549" y="260" text-anchor="middle" class="s">DAG · cron · retries</text>
+  <path class="dash" d="M480 414 V444" marker-end="url(#a)"/>
+  <text x="494" y="434" class="s">claim · heartbeat · finish (FOR UPDATE SKIP LOCKED)</text>
 
-    <rect x="626" y="214" width="130" height="64" rx="8" fill="#fce7f3" stroke="#db2777"/>
-    <text x="691" y="240" text-anchor="middle" class="t">Workspace</text>
-    <text x="691" y="260" text-anchor="middle" class="s">user .py files</text>
+  <!-- worker VM A -->
+  <rect x="40" y="444" width="430" height="150" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="58" y="466" class="h">WORKER VM A</text>
+  <rect x="58" y="480" width="190" height="64" rx="8" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="153" y="503" text-anchor="middle" class="t">queue: default</text>
+  <text x="153" y="521" text-anchor="middle" class="s">3 CPU · 5 GiB · 3 tasks</text>
+  <text x="153" y="536" text-anchor="middle" class="s">hard limits, no swap</text>
+  <rect x="262" y="480" width="190" height="64" rx="8" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="357" y="503" text-anchor="middle" class="t">queue: heavy</text>
+  <text x="357" y="521" text-anchor="middle" class="s">4 CPU · 8 GiB · 1 task</text>
+  <text x="357" y="536" text-anchor="middle" class="s">one container per queue</text>
+  <text x="58" y="566" class="s">each task = one subprocess running a Python file</text>
+  <text x="58" y="584" class="s">(import litebricks as lb)</text>
 
-    <rect x="768" y="214" width="140" height="64" rx="8" fill="#cffafe" stroke="#0891b2"/>
-    <text x="838" y="240" text-anchor="middle" class="t">Connections</text>
-    <text x="838" y="260" text-anchor="middle" class="s">encrypted secrets</text>
-  </g>
+  <!-- worker VM B..N -->
+  <rect x="490" y="444" width="430" height="150" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="508" y="466" class="h">WORKER VM B … N  (add VMs to add capacity)</text>
+  <rect x="508" y="480" width="190" height="64" rx="8" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="603" y="503" text-anchor="middle" class="t">queue: heavy</text>
+  <text x="603" y="521" text-anchor="middle" class="s">same queue, more VMs</text>
+  <text x="603" y="536" text-anchor="middle" class="s">= more parallel runs</text>
+  <rect x="712" y="480" width="190" height="64" rx="8" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="807" y="503" text-anchor="middle" class="t">queue: team-x</text>
+  <text x="807" y="521" text-anchor="middle" class="s">dedicated pool</text>
+  <text x="807" y="536" text-anchor="middle" class="s">per team / size</text>
+  <text x="508" y="566" class="s">no worker on a queue → tasks wait as PENDING</text>
+  <text x="508" y="584" class="s">worker dies → heartbeat expires → task requeued</text>
 
-  <rect x="58" y="296" width="850" height="64" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-dasharray="5 4"/>
-  <text x="76" y="318" class="h">ENGINES</text>
-  <text x="76" y="342" class="s">DuckDB (SQL, the SQL-warehouse / Trino role)   ·   Polars (DataFrames, the Spark role, via the litebricks SDK)   ·   privilege check before every query</text>
-
-  <!-- connectors down -->
-  <path class="ln" d="M265 376 V430" marker-end="url(#arr)"/>
-  <path class="ln" d="M407 376 V430 " marker-end="url(#arr)"/>
-  <path class="ln" d="M549 376 V430" marker-end="url(#arr)"/>
-  <path class="ln" d="M838 376 V430" marker-end="url(#arr)"/>
-  <text x="561" y="398" class="s">one subprocess per task</text>
-  <text x="826" y="418" text-anchor="end" class="s">ConnectorX · SQLAlchemy</text>
-
-  <!-- Storage row -->
-  <rect x="40" y="430" width="880" height="140" rx="12" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
-  <text x="58" y="452" class="h">STORAGE &amp; EXTERNAL  (&lt;home&gt; = ./lb_data, or /data in Docker)</text>
-
-  <rect x="58"  y="466" width="190" height="86" rx="8" fill="#dcfce7" stroke="#16a34a"/>
-  <text x="153" y="492" text-anchor="middle" class="t">metastore.db</text>
-  <text x="153" y="512" text-anchor="middle" class="s">SQLite: catalog metadata</text>
-  <text x="153" y="530" text-anchor="middle" class="s">+ secret.key, admin_token</text>
-
-  <rect x="262" y="466" width="190" height="86" rx="8" fill="#fef9c3" stroke="#ca8a04"/>
-  <text x="357" y="492" text-anchor="middle" class="t">Delta Lake tables</text>
-  <text x="357" y="512" text-anchor="middle" class="s">catalogs/&lt;cat&gt;/&lt;schema&gt;/&lt;table&gt;</text>
-  <text x="357" y="530" text-anchor="middle" class="s">delta-rs · volumes/</text>
-
-  <rect x="466" y="466" width="190" height="86" rx="8" fill="#ffedd5" stroke="#ea580c"/>
-  <text x="561" y="492" text-anchor="middle" class="t">Job processes</text>
-  <text x="561" y="512" text-anchor="middle" class="s">import litebricks as lb</text>
-  <text x="561" y="530" text-anchor="middle" class="s">logs in runs/&lt;run_id&gt;/</text>
-
-  <rect x="670" y="466" width="238" height="86" rx="8" fill="#cffafe" stroke="#0891b2"/>
-  <text x="789" y="492" text-anchor="middle" class="t">External databases</text>
-  <text x="789" y="512" text-anchor="middle" class="s">MySQL · SQL Server</text>
-  <text x="789" y="530" text-anchor="middle" class="s">PostgreSQL · SQLite</text>
+  <!-- storage + external -->
+  <path class="ln" d="M255 594 V622" marker-end="url(#a)"/>
+  <path class="ln" d="M540 594 V622" marker-end="url(#a)"/>
+  <path class="ln" d="M780 594 V622" marker-end="url(#a)"/>
+  <rect x="40" y="622" width="580" height="60" rx="10" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.5"/>
+  <text x="330" y="647" text-anchor="middle" class="t">Shared object storage (S3-compatible)</text>
+  <text x="330" y="666" text-anchor="middle" class="s">Delta tables · volumes · run logs, visible to every VM</text>
+  <rect x="640" y="622" width="280" height="60" rx="10" fill="#cffafe" stroke="#0891b2" stroke-width="1.5"/>
+  <text x="780" y="647" text-anchor="middle" class="t">External databases</text>
+  <text x="780" y="666" text-anchor="middle" class="s">MySQL · SQL Server · PostgreSQL · SQLite</text>
 </svg>
