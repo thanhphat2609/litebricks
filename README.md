@@ -11,6 +11,9 @@ DataFrames through Polars, and tables are Delta Lake directories on local disk. 
 
 ![LiteBricks architecture](docs/architecture.svg)
 
+**Planned scale-out (P11, not built):** a master VM (API, UI, scheduler, Postgres) plus worker VMs that consume named queues.
+See [docs/architecture-scale-out.svg](docs/architecture-scale-out.svg) and [infrastructure/docs/multi-vm-setup.md](infrastructure/docs/multi-vm-setup.md).
+
 | Layer | Technology | Role |
 |---|---|---|
 | UI | React, TypeScript, Vite, Monaco | Catalog Explorer, SQL Editor, Workspace, Jobs, Connections (Node is build-time only) |

@@ -3,6 +3,8 @@
 > **Status: design + deployment files only.** The pieces this relies on (Postgres metastore, queue table, `litebricks worker`,
 > object-storage tables) are the planned **P11** work in [PLAN.md](../../PLAN.md). v0.1.0 runs on one VM. Nothing here has been run.
 
+![scale-out architecture](../../docs/architecture-scale-out.svg)
+
 ## Roles
 
 | VM | Runs | Public? |
