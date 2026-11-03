@@ -20,3 +20,7 @@ admin_token
 
 # Local scratch
 .env
+
+# Generated, machine-specific compose files (infrastructure/scripts/gen_queues.py)
+docker-compose.queues.yml
+docker-compose.workers.yml

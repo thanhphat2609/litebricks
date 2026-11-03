@@ -167,3 +167,15 @@ Dockerfile + compose, reverse proxy with HTTPS, systemd unit, admin-managed extr
 
 ### P10 Later
 Notebooks (Marimo or `# COMMAND ----------` cells), `MERGE INTO`, foreign catalogs via DuckDB `ATTACH`, Postgres metastore, container-isolated jobs.
+
+### P11 Scale-out: queues, worker VMs, load balancer (design; not built)
+Goal: one **master** VM (UI, API, scheduler/orchestrator, Postgres) and N **worker** VMs consuming named **queues** (compute pools).
+- Prerequisites: Postgres metastore (replaces SQLite), Delta tables + volumes on object storage (S3/MinIO) so any VM can read them, run logs shipped to
+  shared storage, the Fernet key distributed to workers, exactly one active scheduler.
+- Queue = pool. Admin defines pools; a job/task has a `compute` field (default: owner's pool, then `default`); the master enqueues
+  `task_runs(queue, status)` rows; workers claim with `SELECT ... FOR UPDATE SKIP LOCKED`, heartbeat, and expired heartbeats requeue the task.
+  Workers dial out to the master's Postgres; no inbound ports on worker VMs. Celery/Redis stays an option behind the same interface.
+- API replicas behind a load balancer become possible once state is shared (stateless API; no sticky sessions).
+- Sizing: `infrastructure/scripts/gen_queues.py` splits a machine's CPU/RAM by queue weight into hard container limits (disk is advisory).
+- Runbook and files: `infrastructure/docs/multi-vm-setup.md`, `infrastructure/prod/multi-vm/`.
+- Unchanged limit: a job is still an OS process with the worker's file access; real isolation needs container-per-task.

@@ -1,0 +1,68 @@
+# MASTER VM: UI + API + scheduler/orchestrator, the shared Postgres metastore and the HTTPS entry point.
+# It enqueues runs; worker VMs (../worker) pull them. See infrastructure/docs/multi-vm-setup.md.
+#
+# Requires the planned P11 code (Postgres metastore, queues, `litebricks worker`); not runnable against v0.1.0.
+
+name: litebricks-master
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: litebricks
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: litebricks
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      # Reachable by worker VMs over the PRIVATE network only. Never bind 0.0.0.0 on a public NIC.
+      - "${LB_PRIVATE_IP:?private NIC address of this VM}:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litebricks -d litebricks"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: always
+
+  litebricks:
+    image: ${LB_IMAGE:?set LB_IMAGE in .env}
+    command: ["serve", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      LITEBRICKS_HOME: /data
+      LITEBRICKS_METASTORE_URL: postgresql://litebricks:${POSTGRES_PASSWORD}@postgres:5432/litebricks
+      LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?s3://bucket/prefix shared with workers}
+      LITEBRICKS_EXECUTION: queue        # this VM only enqueues; it does not run job tasks itself
+    volumes:
+      - lb_data:/data                    # secret.key, admin_token
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "8000"
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+  caddy:
+    image: caddy:2.8-alpine
+    depends_on:
+      litebricks:
+        condition: service_healthy
+    environment:
+      LB_DOMAIN: ${LB_DOMAIN:?set in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: always
+
+volumes:
+  pg_data:
+  lb_data:
+  caddy_data:
+  caddy_config:

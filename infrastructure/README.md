@@ -10,9 +10,13 @@ infrastructure/
     docker-compose.yml         litebricks (built from source) + optional mysql / postgres / sqlserver (profile "dbs")
     .env.example
   prod/                        server deployment
-    docker-compose.yml         pinned image + Caddy (automatic HTTPS); only 80/443 published
+    docker-compose.yml         single VM: pinned image + Caddy (automatic HTTPS); only 80/443 published
     Caddyfile
     .env.example
+    multi-vm/master/           master VM: API/UI/scheduler + Postgres + Caddy
+    multi-vm/worker/           worker VMs: .env + generated per-queue compose
+  scripts/gen_queues.py        sizes one worker per queue from the machine's CPU/RAM/disk
+  docs/multi-vm-setup.md       master + worker VM runbook
 ```
 
 ## Non-prod
@@ -45,6 +49,21 @@ passwords are unrecoverable):
 ```bash
 docker run --rm -v litebricks-prod_lb_data:/data -v "$PWD":/backup alpine tar czf /backup/lb_data-$(date +%F).tgz -C /data .
 ```
+
+## Queues sized from the machine (worker pools)
+
+`scripts/gen_queues.py` reads the machine's CPU/RAM/free disk (via `docker info`, so Docker Desktop's real limits), keeps a reserve for the OS and
+API/UI, and splits the rest across queues by weight into hard CPU/RAM limits per worker container:
+
+```powershell
+python infrastructure\scripts\gen_queues.py --queues default:2,heavy:1,team-x:1 --dry-run   # show the plan
+python infrastructure\scripts\gen_queues.py --queues default:2,heavy:1,team-x:1             # writes non-prod\docker-compose.queues.yml
+cd infrastructure\non-prod
+docker compose -f docker-compose.yml -f docker-compose.queues.yml up -d --build
+```
+
+Multiple VMs (master + workers, queue routing, firewall, verification): [docs/multi-vm-setup.md](docs/multi-vm-setup.md), files in `prod/multi-vm/`.
+**These need the planned `litebricks worker` command (PLAN.md P11); the generated services will not start on v0.1.0.**
 
 ## Caveats
 
