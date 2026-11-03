@@ -41,6 +41,12 @@ class ConnConfig:
     path: str | None = None  # sqlite
     extras: dict[str, Any] = field(default_factory=dict)
 
+    def sqlite_path_needs_fallback(self) -> bool:
+        """ConnectorX passes the SQLite path through URL-encoding without decoding it, so a space (or any
+        character that would be percent-encoded) makes the file unopenable."""
+        posix = Path(self.path or "").as_posix()
+        return quote(posix, safe="/:") != posix
+
     def connectorx_uri(self) -> str:
         t = self.type
         if t == "sqlite":
@@ -94,10 +100,21 @@ class ConnectionHandle:
         if not query or not query.strip():
             raise BadRequest("query is empty")
         try:
+            if self.type == "sqlite" and self._cfg.sqlite_path_needs_fallback():
+                return self._read_sqlalchemy(query)
             return pl.read_database_uri(query, self._cfg.connectorx_uri(), engine="connectorx",
                                         partition_on=partition_on, partition_num=partition_num)
         except Exception as e:  # noqa: BLE001 - surface a clean message, never the URI
             raise BadRequest(f"Remote read failed on {self!r}: {_scrub(str(e), self._cfg)}") from None
+
+    def _read_sqlalchemy(self, query: str) -> pl.DataFrame:
+        """Single (unpartitioned) read for SQLite paths ConnectorX cannot open, e.g. paths containing spaces."""
+        from sqlalchemy import create_engine
+        engine = create_engine(self._cfg.sqlalchemy_url())
+        try:
+            return pl.read_database(query, connection=engine)
+        finally:
+            engine.dispose()
 
     # -- writes / remote statements -----------------------------------------
     def write(self, df: Any, table: str, if_exists: str = "append") -> int:

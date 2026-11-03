@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -o addopts="" -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  docker:
+    # Builds the real image, starts it, and runs the demo seed against it (end-to-end smoke test).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose files
+        run: |
+          cp infrastructure/non-prod/.env.example infrastructure/non-prod/.env
+          docker compose -f infrastructure/non-prod/docker-compose.yml --profile dbs config -q
+          python3 infrastructure/scripts/gen_queues.py --queues default:2,heavy:1 --mem-gb 16 --cpus 8 --dry-run
+      - name: Build image
+        run: docker build -f infrastructure/docker/Dockerfile -t litebricks:ci .
+      - name: Start and wait for healthy
+        run: |
+          docker run -d --name lb -p 8000:8000 litebricks:ci
+          for i in $(seq 1 40); do
+            curl -fs http://127.0.0.1:8000/api/health && exit 0
+            sleep 3
+          done
+          docker logs lb
+          exit 1
+      - name: Seed demo data through the API
+        run: |
+          TOKEN=$(docker exec lb cat /data/admin_token)
+          python3 scripts/seed_demo.py --url http://127.0.0.1:8000 --token "$TOKEN"
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs lb

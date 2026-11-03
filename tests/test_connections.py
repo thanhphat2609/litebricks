@@ -10,7 +10,7 @@ from conftest import make_user
 from litebricks import sdk
 from litebricks.api.app import create_app
 from litebricks.connections import client as client_mod
-from litebricks.connections.client import ConnConfig
+from litebricks.connections.client import ConnConfig, ConnectionHandle
 from litebricks.errors import (AlreadyExists, BadRequest, Conflict, NotFound, PermissionDenied)
 
 PW = "p@ss:w/ord#%?&=+ é"  # every character that breaks naive URI building
@@ -354,3 +354,18 @@ def test_api_permissions_for_connection(api, rt, db):
     assert api.post("/api/2.1/unity-catalog/connections/loc/test", headers=h).json()["ok"] is True
     assert api.patch("/api/2.1/unity-catalog/permissions/connection/loc", headers=h,
                      json={"changes": [{"principal": "eve", "add": ["ALL PRIVILEGES"]}]}).status_code == 403
+
+
+def test_sqlite_path_with_spaces_reads_via_fallback(tmp_path):
+    d = tmp_path / "dir with spaces"
+    d.mkdir()
+    f = d / "my remote.db"
+    c = sqlite3.connect(f)
+    c.execute("create table t(id integer)")
+    c.executemany("insert into t values (?)", [(1,), (2,), (3,)])
+    c.commit()
+    c.close()
+    cfg = ConnConfig(type="sqlite", path=str(f))
+    assert cfg.sqlite_path_needs_fallback()
+    assert not ConnConfig(type="sqlite", path="C:/Users/x/a.db").sqlite_path_needs_fallback()
+    assert ConnectionHandle(cfg).read("select id from t order by id")["id"].to_list() == [1, 2, 3]
