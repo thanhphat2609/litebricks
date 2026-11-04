@@ -50,3 +50,4 @@ class Runtime:
     def close(self) -> None:
         """Stop the scheduler and kill any running job subprocesses."""
         self.jobs.shutdown()
+        self.settings.storage.flush_uploads()

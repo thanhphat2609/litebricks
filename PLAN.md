@@ -129,7 +129,7 @@ tests/
 | Phase | Status |
 |---|---|
 | P0 Foundation, P1 Catalog, P2 Engine, P3 Jobs, P4 API, P5 UI, P6 Hardening | **Done** |
-| **P7 Connections** (Lakehouse-Federation style) | **Done** — 168 backend tests pass today (156 when P7 closed; 4 need Azurite). The 26 real-browser flows (Edge) were run by hand when P7 was built; CI has no browser step. CI also runs the demo path against real MySQL / SQL Server / PostgreSQL containers; partitioned reads, write-back and special-character passwords are verified only against SQLite |
+| **P7 Connections** (Lakehouse-Federation style) | **Done** — 172 backend tests pass today (156 when P7 closed; 8 need Azurite). The 26 real-browser flows (Edge) were run by hand when P7 was built; CI has no browser step. CI also runs the demo path against real MySQL / SQL Server / PostgreSQL containers; partitioned reads, write-back and special-character passwords are verified only against SQLite |
 | P8 Remote client | Planned |
 | P9 Deployment | Partly done: Dockerfile, non-prod compose, prod master/worker compose files and Caddy exist (non-prod stack runs in CI; the `workers` profile and prod files are only config-validated). Backup/restore tooling, systemd unit and admin-managed libraries: planned |
 | P10 Notebooks, MERGE, extras | Planned |
@@ -185,12 +185,14 @@ Goal: one **master** VM (UI, API, scheduler/orchestrator, Postgres) and N **work
 - Unchanged limit: a job is still an OS process with the worker's file access; real isolation needs container-per-task.
 
 ### P11a Blob workspace, YAML pipelines, run lineage (partly built)
-**Built (storage slice 1):** `src/litebricks/storage.py`. `LITEBRICKS_STORAGE_URI=az://<container>[/<prefix>]` puts **managed Delta tables** (and external `az://` tables) in Azure Blob;
-unset keeps local disk. Credentials come from `AZURE_STORAGE_*` (connection string, account name + key / SAS, or managed identity); the job runner passes the URI to task subprocesses.
+**Built (storage slices 1 and 2):** `src/litebricks/storage.py` and `filestore.py`. `LITEBRICKS_STORAGE_URI=az://<container>[/<prefix>]` puts **managed Delta tables** (and external `az://` tables),
+**the workspace, volumes and run logs** in Azure Blob; unset keeps local disk. Scripts run from a local scratch copy of their folder, volumes are used through a local mirror
+(limit 2000 files / 2 GB; uploaded at process exit), logs are written locally and uploaded when a task attempt ends (so a running task's live log is visible only on its node; periodic upload is not built). Credentials come from `AZURE_STORAGE_*` (connection string, account name + key / SAS, or managed identity); the job runner passes the URI to task subprocesses.
 Verified against **Azurite**: write, append, time travel, history, DELETE/CTAS, DuckDB and Polars reads, drop, schema/catalog cleanup, external adopt, 4 concurrent writers, and the whole existing
 suite (`LITEBRICKS_TEST_AZURE=all`, also added to CI). Findings: delta-rs needs the emulator flag for Azurite (a plain custom endpoint fails commits with "Invalid table version"); Azurite has no ADLS Gen2, so we use plain Blob.
 **Not verified:** a real storage account, managed identity, the docker compose Azurite service (written without Docker available), the CI Azurite steps until they have run.
-**Not built:** volumes, workspace files and run logs on blob; YAML pipelines; the lineage columns and Admin tab. MinIO is not used anywhere.
+Also not verified: a Codespace (`.devcontainer/` added), real worker VMs reading each other's blob workspace.
+**Not built:** external `az://` volumes; YAML pipelines; the lineage columns and Admin tab. MinIO is not used anywhere.
 The rest of this section is the design for those.
 
 **Storage.** One blob container `litebricks`. **Every environment uses Azure Blob Storage with the same URI scheme (`az://litebricks/...`)**: local, CI and the demo run the **Azurite** emulator (added to the non-prod compose),

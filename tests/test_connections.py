@@ -295,12 +295,10 @@ def test_sdk_named_and_adhoc(rt, admin, conn, lb):
 
 
 def test_job_script_uses_connection_with_owner_privileges(rt, admin, conn, monkeypatch):
-    f = rt.settings.workspace_dir / "Users/analyst/pull.py"
-    f.parent.mkdir(parents=True)
-    f.write_text('import litebricks as lb\n'
+    rt.workspace.fs.write_bytes("Users/analyst/pull.py", ('import litebricks as lb\n'
                  'df = lb.read_sql("remote", "select customer, count(*) n from orders group by customer")\n'
                  'lb.write_table(df, "main.default.pulled", mode="overwrite")\n'
-                 'print("pulled", df.height)\n', encoding="utf-8")
+                 'print("pulled", df.height)\n').encode("utf-8"))
     u = make_user(rt, "analyst", ("CATALOG", "main", ["USE CATALOG"]),
                   ("SCHEMA", "main.default", ["USE SCHEMA", "CREATE TABLE"]))
     job = rt.jobs.create_job(u, "pull", [{"task_key": "a", "file_path": "Users/analyst/pull.py"}])

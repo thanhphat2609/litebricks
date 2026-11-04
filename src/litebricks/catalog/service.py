@@ -409,9 +409,11 @@ class CatalogService:
         if storage_location:
             if not p.is_admin:
                 raise PermissionDenied("Only admins can create external volumes")
+            if is_remote(storage_location):
+                raise BadRequest("External volumes on Azure storage are not supported; omit storage_location for a managed volume")
             vtype, location = "EXTERNAL", str(Path(storage_location).expanduser().resolve())
         else:
-            vtype, location = "MANAGED", str(self.settings.volumes_dir / c / s / v)
+            vtype, location = "MANAGED", self.settings.storage.volume_location(c, s, v)
         now = utcnow()
         try:
             self.store.execute(
@@ -420,7 +422,10 @@ class CatalogService:
                 (c, s, v, vtype, location, p.name, comment, now, now))
         except sqlite3.IntegrityError:
             raise AlreadyExists(f"Volume '{c}.{s}.{v}' already exists") from None
-        Path(location).mkdir(parents=True, exist_ok=True)
+        if is_remote(location):
+            self.settings.storage.fs("volumes").mkdirs(self.settings.storage.volume_relative(location))
+        else:
+            Path(location).mkdir(parents=True, exist_ok=True)
         self.store.audit(p.name, "CREATE_VOLUME", f"{c}.{s}.{v}")
         return self._volume(c, s, v)
 
@@ -455,7 +460,10 @@ class CatalogService:
             "DELETE FROM volumes WHERE catalog=? AND schema_name=? AND name=?", (c, s, v))
         self._drop_grants("VOLUME", fn)
         if info.volume_type == "MANAGED":
-            self._rmtree(Path(info.storage_location), self.settings.volumes_dir)
+            if is_remote(info.storage_location):
+                self.settings.storage.rm_managed(info.storage_location)
+            else:
+                self._rmtree(Path(info.storage_location), self.settings.volumes_dir)
         self.store.audit(p.name, "DELETE_VOLUME", fn)
 
     def resolve_volume_path(self, p: Principal, volume_path: str, write: bool = False) -> Path:
@@ -474,6 +482,10 @@ class CatalogService:
         ev.require_usage(c, s)
         info = self._volume(c, s, v)
         ev.require("WRITE VOLUME" if write else "READ VOLUME", "VOLUME", fn)
+        if ".." in rel.split("/"):
+            raise PermissionDenied("Path escapes the volume root")
+        if is_remote(info.storage_location):   # blob volume: work on a local mirror (uploaded back after writes)
+            return self.settings.storage.volume_local(info.storage_location, rel, write=write)
         root = Path(info.storage_location)
         target = (root / rel).resolve() if rel else root.resolve()
         if not is_within(target, root):

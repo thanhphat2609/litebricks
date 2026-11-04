@@ -118,6 +118,8 @@ def volume_path(path: str, write: bool = False) -> Path:
     p = runtime().catalog.resolve_volume_path(_principal(), path, write=write)
     if write:
         p.parent.mkdir(parents=True, exist_ok=True)
+        import atexit
+        atexit.register(runtime().settings.storage.flush_uploads)   # blob volumes: upload what the script wrote
     return p
 
 

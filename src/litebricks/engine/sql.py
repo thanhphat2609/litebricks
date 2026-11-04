@@ -35,6 +35,7 @@ from ..catalog.models import Principal
 from ..catalog.permissions import Evaluator
 from ..catalog.store import utcnow
 from ..config import norm_ident
+from ..storage import is_remote
 from ..errors import (AlreadyExists, BadRequest, LiteBricksError, NotFound, PermissionDenied,
                       UnsupportedSql)
 
@@ -435,7 +436,10 @@ class SqlService:
         ev.require("READ VOLUME", "VOLUME", info.full_name)
         if ".." in PurePosixPath(rel).parts:
             raise PermissionDenied("Path escapes the volume root")
-        root = info.storage_location.replace("\\", "/").rstrip("/")
+        location = info.storage_location
+        if is_remote(location):   # blob volume: query the local mirror
+            location = self.settings.storage.volume_local(location).as_posix()
+        root = location.replace("\\", "/").rstrip("/")
         return (f"{root}/{rel}" if rel else root), root
 
     # ------------------------------------------------------------------ DuckDB plumbing

@@ -37,7 +37,7 @@ def test_cannot_delete_root_or_move_into_self(rt, admin):
 
 
 def test_binary_and_oversize_rejected(rt, admin):
-    (rt.settings.workspace_dir / "bin.dat").write_bytes(b"\xff\xfe\x00\x81")
+    rt.workspace.fs.write_bytes("bin.dat", b"\xff\xfe\x00\x81")
     with pytest.raises(BadRequest, match="UTF-8"):
         rt.workspace.read(admin, "bin.dat")
     with pytest.raises(BadRequest, match="MB"):

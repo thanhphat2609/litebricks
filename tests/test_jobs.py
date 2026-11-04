@@ -9,9 +9,7 @@ from litebricks.errors import BadRequest, Conflict, NotFound, PermissionDenied
 
 
 def script(rt, rel, body):
-    f = rt.settings.workspace_dir / rel
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(body, encoding="utf-8")
+    rt.workspace.fs.write_bytes(rel, body.encode("utf-8"))   # local disk or blob, depending on LITEBRICKS_STORAGE_URI
     return rel
 
 
@@ -171,7 +169,7 @@ def test_task_file_must_be_py_inside_workspace(rt, admin, tmp_path):
 def test_script_deleted_after_creation_fails_fast(rt, admin):
     script(rt, "gone.py", "pass")
     job = rt.jobs.create_job(admin, "j", [T("a", "gone.py")])
-    (rt.settings.workspace_dir / "gone.py").unlink()
+    rt.workspace.fs.rm("gone.py")
     with pytest.raises(BadRequest, match="does not exist"):
         rt.jobs.run_now(admin, job["id"])
 
@@ -230,6 +228,8 @@ def test_update_and_delete_job(rt, admin):
     with pytest.raises(NotFound):
         rt.jobs.get_job(admin, job["id"])
     assert not (rt.settings.runs_dir / run["id"]).exists()
+    if rt.settings.storage.remote:
+        assert not rt.settings.storage.fs("runs").is_dir(run["id"])
 
 
 # ================================================================ scheduler

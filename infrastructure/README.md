@@ -29,7 +29,7 @@ docker compose exec litebricks cat /data/admin_token    # sign-in token
 docker compose down -v                            # wipe everything
 ```
 
-Delta tables are stored in Azure Blob in every environment: here in the `azurite` container (`LITEBRICKS_STORAGE_URI` and `AZURE_STORAGE_CONNECTION_STRING` in `.env`), in prod in a real storage account
+Tables, workspace, volumes and run logs are stored in Azure Blob in every environment: here in the `azurite` container (`LITEBRICKS_STORAGE_URI` and `AZURE_STORAGE_CONNECTION_STRING` in `.env`), in prod in a real storage account
 (same variables, see the comments in the `.env.example` files). To use a real account locally, change those two values and skip Azurite.
 
 The demo's source databases are a second compose file: `example-sources/` (start LiteBricks first, it creates the shared network

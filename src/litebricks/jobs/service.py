@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -189,11 +190,10 @@ class JobService:
         rel = file_path.replace("\\", "/").strip().lstrip("/")
         if not rel or not rel.lower().endswith(".py"):
             raise BadRequest(f"Task file must be a .py file in the workspace (got '{file_path}')")
-        full = self.settings.workspace_dir / rel
-        if not is_within(full, self.settings.workspace_dir):
+        if any(seg == ".." for seg in rel.split("/")):
             raise PermissionDenied(f"Task file '{file_path}' is outside the workspace")
         self._check_owner_path(owner, rel)
-        if must_exist and not full.is_file():
+        if must_exist and not self.rt.workspace.fs.is_file(rel):
             raise BadRequest(f"Task file '{rel}' does not exist in the workspace")
         return rel
 
@@ -339,6 +339,8 @@ class JobService:
         self.store.execute("DELETE FROM jobs WHERE id=?", (jid,))
         for rid in run_ids:
             _rmtree(self.settings.runs_dir / rid, self.settings.runs_dir)
+            if self.settings.storage.remote:
+                self.settings.storage.fs("runs").rmtree(rid)
         self.store.audit(p.name, "DELETE_JOB", jid)
 
     # ================================================================== runs
@@ -439,13 +441,21 @@ class JobService:
         if not _KEY_RE.match(task_key):
             raise BadRequest("Invalid task_key")
         path = self.settings.runs_dir / rid / f"{task_key}.log"
-        if not path.is_file():
-            return {"offset": 0, "text": "", "size": 0}
-        size = path.stat().st_size
-        offset = max(0, min(int(offset), size))
-        with path.open("rb") as f:
-            f.seek(offset)
-            chunk = f.read(MAX_LOG_CHUNK)
+        if path.is_file():      # the node that ran (or is running) the task has the log locally
+            size = path.stat().st_size
+            offset = max(0, min(int(offset), size))
+            with path.open("rb") as f:
+                f.seek(offset)
+                chunk = f.read(MAX_LOG_CHUNK)
+        else:                   # otherwise it was uploaded to blob when the task attempt ended
+            runs = self.settings.storage.fs("runs")
+            rel = f"{rid}/{task_key}.log"
+            if not (self.settings.storage.remote and runs.is_file(rel)):
+                return {"offset": 0, "text": "", "size": 0}
+            data = runs.read_bytes(rel)
+            size = len(data)
+            offset = max(0, min(int(offset), size))
+            chunk = data[offset:offset + MAX_LOG_CHUNK]
         return {"offset": offset + len(chunk), "text": chunk.decode("utf-8", errors="replace"), "size": size}
 
     # ================================================================== execution
@@ -533,7 +543,30 @@ class JobService:
 
     def _spawn(self, run: dict, job: dict, task: dict, attempt: int, log_path: Path,
                timeout: int | None, ev: threading.Event) -> tuple[str, int | None, str | None]:
-        script = self.settings.workspace_dir / task["file_path"]
+        """Run one attempt. On blob storage the script's folder is first copied to local scratch, and the log is uploaded after."""
+        st = self.settings.storage
+        scratch = None
+        try:
+            script = self.settings.workspace_dir / task["file_path"]
+            if st.remote:
+                scratch = self.settings.home / "scratch" / f"{run['id']}-{task['task_key']}-{attempt}"
+                folder = task["file_path"].replace("\\", "/").lstrip("/").rpartition("/")[0]
+                try:
+                    self.rt.workspace.fs.sync_down(folder, scratch / folder)
+                except Exception as e:  # noqa: BLE001
+                    with log_path.open("ab") as log:
+                        log.write(f"Could not copy the script from blob storage: {e}\n".encode())
+                    return "FAILED", None, f"Could not copy the script from blob storage: {e}"
+                script = scratch / task["file_path"].replace("\\", "/").lstrip("/")
+            return self._spawn_local(run, job, task, attempt, log_path, timeout, ev, script)
+        finally:
+            if scratch is not None:
+                shutil.rmtree(scratch, ignore_errors=True)
+            if st.remote and log_path.is_file():
+                st.fs("runs").write_bytes(f"{run['id']}/{task['task_key']}.log", log_path.read_bytes())
+
+    def _spawn_local(self, run: dict, job: dict, task: dict, attempt: int, log_path: Path,
+                     timeout: int | None, ev: threading.Event, script: Path) -> tuple[str, int | None, str | None]:
         with log_path.open("ab") as log:
             header = f"\n=== {utcnow()} | task '{task['task_key']}' | attempt {attempt} | {task['file_path']} ===\n"
             log.write(header.encode())

@@ -6,7 +6,8 @@ One code path for every environment. Set ``LITEBRICKS_STORAGE_URI=az://litebrick
 * a real storage account: ``AZURE_STORAGE_CONNECTION_STRING`` or ``AZURE_STORAGE_ACCOUNT_NAME`` + ``AZURE_STORAGE_ACCOUNT_KEY``
   (or ``AZURE_STORAGE_SAS_TOKEN``); with only the account name set, the VM's managed identity is used.
 
-Only managed Delta tables move to blob here. Volumes, the workspace and run logs stay on local disk (see PLAN.md P11a).
+Everything durable moves to blob: managed Delta tables, volumes, the workspace and run logs (see PLAN.md P11a). Nodes keep only
+local scratch / cache copies (a task's script folder, a volume mirror, the log being written).
 """
 from __future__ import annotations
 
@@ -67,6 +68,48 @@ class Storage:
     # ---------------------------------------------------------------- locations
     def _blob_path(self, *parts: str) -> str:
         return "/".join(p for p in (self.prefix, *parts) if p)
+
+    def fs(self, kind: str):
+        """File tree for ``workspace`` / ``runs`` / ``volumes``: local directory or the same tree under the blob prefix."""
+        from .filestore import BlobFS, LocalFS
+        if self.remote:
+            return BlobFS(self, kind)
+        s = self.settings
+        return LocalFS({"workspace": s.workspace_dir, "runs": s.runs_dir, "volumes": s.volumes_dir}[kind])
+
+    def volume_location(self, catalog: str, schema: str, volume: str) -> str:
+        if not self.remote:
+            return str(self.settings.volumes_dir / catalog / schema / volume)
+        return f"{SCHEME}{self.container}/{self._blob_path('volumes', catalog, schema, volume)}"
+
+    def volume_relative(self, location: str) -> str:
+        """Path of a managed volume inside the ``volumes`` file tree (blob only)."""
+        head = self._blob_path("volumes") + "/"
+        rel = self._relative(location)
+        if not rel.startswith(head):
+            raise BadRequest("External volumes on Azure storage are not supported; use a managed volume or a local path")
+        return rel[len(head):]
+
+    def volume_local(self, location: str, rel: str = "", write: bool = False) -> Path:
+        """Local path for a blob volume: mirrors the volume into the cache (write=True: uploaded back by flush_uploads)."""
+        vol_rel = self.volume_relative(location)
+        self.flush_uploads()   # make earlier writes visible to everyone before mirroring
+        cache = self.settings.home / "cache" / "volumes" / vol_rel
+        self.fs("volumes").sync_down(vol_rel, cache)
+        if write:
+            self._pending_uploads[str(cache)] = (cache, vol_rel)
+        return cache / rel if rel else cache
+
+    @cached_property
+    def _pending_uploads(self) -> dict:
+        return {}
+
+    def flush_uploads(self) -> int:
+        """Upload files written through ``volume_local(..., write=True)`` back to blob. Called at process exit and on close."""
+        n = 0
+        for cache, vol_rel in list(self._pending_uploads.values()):
+            n += self.fs("volumes").sync_up(cache, vol_rel)
+        return n
 
     def table_location(self, catalog: str, schema: str, table: str) -> str:
         if not self.remote:
@@ -179,18 +222,20 @@ class Storage:
             self._container.delete_blob(b.name)
 
     def rm_managed(self, location: str | None) -> None:
-        """Delete a MANAGED table's data. Refuses anything outside ``<root>/catalogs/``."""
+        """Delete a MANAGED table's or volume's data. Refuses anything outside ``<root>/catalogs/`` and ``<root>/volumes/``."""
         if not location:
             return
         if is_remote(location):
             rel = self._relative(location)
-            if not rel.startswith(self._blob_path("catalogs") + "/"):
+            if not any(rel.startswith(self._blob_path(k) + "/") for k in ("catalogs", "volumes")):
                 return
             self._delete_prefix(rel)
-        elif Path(location).exists() and is_within(Path(location), self.settings.catalogs_dir):
+        elif Path(location).exists() and any(is_within(Path(location), d) for d in
+                                             (self.settings.catalogs_dir, self.settings.volumes_dir)):
             shutil.rmtree(location, ignore_errors=True)
 
     def rm_namespace(self, catalog: str, schema: str | None = None) -> None:
         """Remote only: delete everything stored under a catalog / schema (local dirs are removed by the catalog service)."""
         if self.remote:
-            self._delete_prefix(self._blob_path("catalogs", catalog, *( [schema] if schema else [] )))
+            for kind in ("catalogs", "volumes"):
+                self._delete_prefix(self._blob_path(kind, catalog, *([schema] if schema else [])))

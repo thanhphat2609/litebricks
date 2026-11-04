@@ -28,7 +28,7 @@ and jobs run as subprocesses on that machine. **Delta tables can already live in
 | Storage | Delta Lake (`deltalake`) on local disk or **Azure Blob** | ACID, time travel, history; managed and external tables, volumes |
 | Jobs | subprocess runner + cron | Multi-task DAG, retries, timeouts, cancel, run-as-owner |
 
-On-disk layout under `<home>` (default `./lb_data`): `metastore.db`, `catalogs/<cat>/<schema>/<table>/` (only when no blob storage is configured), `volumes/`,
+On-disk layout under `<home>` (default `./lb_data`): `metastore.db`, `catalogs/<cat>/<schema>/<table>/` (only when no blob storage is configured; with blob, also `volumes/`, `workspace/` and `runs/` live there and `<home>` holds only scratch/cache),
 `workspace/`, `runs/<run_id>/<task>.log`, `secret.key`, `admin_token`. Design decisions and limits are in [PLAN.md](PLAN.md).
 
 ## Run it
@@ -40,6 +40,10 @@ On-disk layout under `<home>` (default `./lb_data`): `metastore.db`, `catalogs/<
 cd infrastructure
 on-prod; copy .env.example .env; docker compose up -d --build     # LiteBricks + Azurite, http://127.0.0.1:8000
 ```
+
+**GitHub Codespaces:** open the repo in a Codespace (4 cores / 16 GB or larger). [.devcontainer/devcontainer.json](.devcontainer/devcontainer.json) installs Docker, then starts the same compose files
+(LiteBricks + Azurite blob storage, then the three source databases), so the demo there also stores everything in blob. Follow [docs/DEMO.md](docs/DEMO.md) Part B once the port 8000 tab opens;
+the sign-in token is `docker compose exec litebricks cat /data/admin_token` in `infrastructure/non-prod`. **Not yet run in a Codespace.**
 
 Developing the code itself (not for demos) can use a native Python environment; it needs Node to build the UI:
 
@@ -55,8 +59,9 @@ To get back to a ~4 MB source-only folder at any time: `scripts\clean.ps1` (depe
 
 ### Storage: Azure Blob in every environment
 
-Set `LITEBRICKS_STORAGE_URI=az://<container>[/<prefix>]` and managed Delta tables are stored in Azure Blob (`<container>/<prefix>/catalogs/<cat>/<schema>/<table>/`).
-Without it, tables stay on local disk under `<home>/catalogs` (the default, and what a bare `litebricks serve` does). Credentials are the same variables everywhere:
+Set `LITEBRICKS_STORAGE_URI=az://<container>[/<prefix>]` and **everything durable** is stored in Azure Blob under that prefix: managed Delta tables (`catalogs/<cat>/<schema>/<table>/`),
+the workspace (`workspace/...`: your `.py` and YAML files), volumes (`volumes/<cat>/<schema>/<vol>/`) and run logs (`runs/<run_id>/<task>.log`).
+Without it, all of that stays on local disk under `<home>` (the default, and what a bare `litebricks serve` does). Credentials are the same variables everywhere:
 
 | Environment | `AZURE_STORAGE_*` |
 |---|---|
@@ -64,8 +69,10 @@ Without it, tables stay on local disk under `<home>/catalogs` (the default, and 
 | Native development and tests (not for demos) | `npx azurite-blob --skipApiVersionCheck`, then `AZURE_STORAGE_CONNECTION_STRING=UseDevelopmentStorage=true` |
 | Real Azure storage account (plain Blob, hierarchical namespace off) | `AZURE_STORAGE_CONNECTION_STRING`, or `AZURE_STORAGE_ACCOUNT_NAME` plus `AZURE_STORAGE_ACCOUNT_KEY` / `AZURE_STORAGE_SAS_TOKEN`, or only the account name to use the VM's managed identity |
 
-Tested against Azurite: the whole backend suite passes with tables on blob (`LITEBRICKS_TEST_AZURE=all pytest`). **Not tested on a real Azure account or with a managed identity.**
-Still on local disk for now: volumes, the workspace (your `.py` files) and run logs; the YAML pipelines and per-user blob workspace are P11a ([PLAN.md](PLAN.md)).
+Tested against Azurite: the whole backend suite passes with everything on blob (`LITEBRICKS_TEST_AZURE=all pytest`). **Not tested on a real Azure account or with a managed identity.**
+A node keeps only scratch copies: a task's script folder is copied to `<home>/scratch` while it runs, a volume is mirrored into `<home>/cache` when read or written (limit 2000 files / 2 GB per volume;
+writes are uploaded when the script exits), and a run log is uploaded when a task attempt ends (so the live tail of a running task is only visible on the node running it). External volumes must be local paths.
+YAML pipelines and the Admin lineage view are the next P11a steps ([PLAN.md](PLAN.md)).
 
 The demo (MySQL, PostgreSQL and SQL Server sources, bronze/silver/gold ETL) is step by step in [docs/DEMO.md](docs/DEMO.md); the databases and scripts are in [infrastructure/non-prod/example-sources](infrastructure/non-prod/example-sources).
 
@@ -112,15 +119,15 @@ and are redacted from query history. Using a connection needs `USE CONNECTION`; 
 | Jobs: multi-task DAG, retries, timeouts, cancel, cron + timezone, logs, run-as-owner | yes |
 | UI: categorised sidebar, Catalog Explorer, Connections, SQL Editor, Workspace editor, Jobs / Job runs, History, Compute, Admin; light / dark / system theme | yes |
 | Connections to MySQL / SQL Server / PostgreSQL / SQLite (`lb.read_sql`, `lb.connection`, `CREATE CONNECTION`), encrypted secrets | yes. CI runs the demo path (create connection, test, read, land in Delta) against real MySQL, PostgreSQL and SQL Server containers; **partitioned reads, write-back to a source and special-character passwords are verified only against SQLite** |
-| Delta tables on Azure Blob (Azurite) | yes: whole suite passes with `LITEBRICKS_TEST_AZURE=all`; a real storage account and managed identity are **not yet tested** |
+| Tables, workspace, volumes and run logs on Azure Blob (Azurite) | yes: whole suite passes with `LITEBRICKS_TEST_AZURE=all`; a real storage account, a managed identity and a Codespace are **not yet tested** |
 | Docker image (`infrastructure/docker`) and non-prod compose | image built and started with the seed in CI; compose scaling/`workers` profile **not run on a Docker machine**; prod multi-VM files **not run** |
 | Running scripts from a laptop (remote client, P8), notebooks and `MERGE` (P10) | not yet |
-| Postgres metastore, queues and worker VMs (P11); workspace / volumes / run logs on blob, per-user blob workspace, YAML pipelines and the Admin run-lineage view (P11a) | not yet: designed in [PLAN.md](PLAN.md) section 8 |
+| Postgres metastore, queues and worker VMs (P11); per-user blob workspace layout, YAML pipelines and the Admin run-lineage view (P11a) | not yet: designed in [PLAN.md](PLAN.md) section 8 |
 
 ## Tests
 
 ```powershell
-.venv\Scripts\python -m pytest -o addopts="" --basetemp=C:\lbtmp   # backend (168 tests; 4 need Azurite and skip without it, set LITEBRICKS_TEST_AZURE=1; =all runs everything on blob); short basetemp avoids Windows MAX_PATH errors
+.venv\Scripts\python -m pytest -o addopts="" --basetemp=C:\lbtmp   # backend (172 tests; 8 need Azurite and skip without it, set LITEBRICKS_TEST_AZURE=1; =all runs everything on blob); short basetemp avoids Windows MAX_PATH errors
 cd frontend; npm run typecheck
 ```
 

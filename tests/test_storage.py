@@ -144,3 +144,66 @@ def test_azure_external_table_adopts_existing(az_rt, tmp_path):
     assert not rt.settings.storage.is_delta(loc + "_nope")
     rt.tables.create_table(p, "main.default.ext", __import__("pyarrow").schema([]), external_location=loc)
     assert rt.tables.read(p, "main.default.ext").height == 2
+
+
+# ------------------------------------------------------------------ workspace, run logs and volumes on blob
+def test_azure_workspace_roundtrip(az_rt):
+    rt, p = az_rt, az_rt.principal("admin")
+    rt.workspace.mkdirs(p, "Users/admin/etl")
+    rt.workspace.write(p, "Users/admin/etl/a.py", "print('hi')\n")
+    assert rt.workspace.read(p, "Users/admin/etl/a.py")["content"] == "print('hi')\n"
+    assert [e["name"] for e in rt.workspace.list(p, "Users/admin/etl")] == ["a.py"]
+    assert any(b.endswith("workspace/Users/admin/etl/a.py") for b in blobs(rt))     # in blob, not on disk
+    assert not (rt.settings.workspace_dir / "Users" / "admin" / "etl" / "a.py").exists()
+    rt.workspace.move(p, "Users/admin/etl/a.py", "Users/admin/b.py")
+    assert [e["name"] for e in rt.workspace.list(p, "Users/admin")] == ["etl", "b.py"]
+    with pytest.raises(Exception, match="not empty"):
+        rt.workspace.delete(p, "Users/admin")
+    rt.workspace.delete(p, "Users/admin", recursive=True)
+    assert not any("/workspace/Users/admin" in b for b in blobs(rt))
+
+
+def test_azure_workspace_is_jailed_per_user(az_rt):
+    rt = az_rt
+    rt.catalog.create_user("bob")
+    bob = rt.principal("bob")
+    rt.workspace.write(bob, "Users/bob/x.txt", "x")
+    with pytest.raises(Exception, match="own folder"):
+        rt.workspace.read(bob, "Users/admin/x.txt")
+    assert [e["name"] for e in rt.workspace.list(bob, "Users")] == ["bob"]
+
+
+def test_azure_job_script_and_log_live_in_blob(az_rt):
+    rt, p = az_rt, az_rt.principal("admin")
+    rt.workspace.write(p, "etl/hello.py", "import litebricks as lb\nprint('hello from blob')\n"
+                                         "lb.write_table(lb.sql('select 1 as x'), 'main.default.hello', mode='overwrite')\n")
+    job = rt.jobs.create_job(p, "j", [{"task_key": "t", "file_path": "etl/hello.py"}])
+    run = rt.jobs.wait(rt.jobs.run_now(p, job["id"])["id"], 120)
+    log = rt.jobs.get_task_log(p, run["id"], "t")["text"]
+    assert run["status"] == "SUCCESS", log
+    assert "hello from blob" in log
+    assert rt.tables.read(p, "main.default.hello")["x"].to_list() == [1]
+    assert not (rt.settings.home / "scratch").exists() or not any((rt.settings.home / "scratch").iterdir())   # scratch cleaned
+    # the log is in blob: remove the node-local copy and read it back
+    import shutil
+    shutil.rmtree(rt.settings.runs_dir / run["id"])
+    assert "hello from blob" in rt.jobs.get_task_log(p, run["id"], "t")["text"]
+
+
+def test_azure_volume_files_in_blob(az_rt):
+    rt, p = az_rt, az_rt.principal("admin")
+    rt.catalog.create_volume(p, "main.default.raw")
+    vol = rt.catalog.get_volume(p, "main.default.raw") if hasattr(rt.catalog, "get_volume") else None
+    f = rt.catalog.resolve_volume_path(p, "/Volumes/main/default/raw/a.csv", write=True)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("id,v\n1,a\n2,b\n")
+    res = rt.sql.execute(p, "SELECT count(*) FROM read_csv('/Volumes/main/default/raw/a.csv')", catalog="main", schema="default")
+    assert [tuple(r) for r in res.rows] == [(2,)]
+    assert rt.settings.storage.flush_uploads() >= 0
+    assert any(b.endswith("volumes/main/default/raw/a.csv") for b in blobs(rt))
+    import shutil
+    shutil.rmtree(rt.settings.home / "cache")                                  # a fresh node: no local copy
+    again = rt.catalog.resolve_volume_path(p, "/Volumes/main/default/raw/a.csv")
+    assert again.read_text() == "id,v\n1,a\n2,b\n"
+    rt.catalog.delete_volume(p, "main.default.raw")
+    assert not any("volumes/main/default/raw" in b for b in blobs(rt))
