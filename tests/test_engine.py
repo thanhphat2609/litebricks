@@ -116,9 +116,11 @@ def test_delete_predicate_with_table_qualifier_and_subquery_rejected(rt, admin, 
 def test_drop_table_removes_data_dir(rt, admin, people):
     path = rt.catalog.get_table(admin, people).storage_location
     from pathlib import Path
-    assert Path(path).exists()
+    st = rt.settings.storage
+    exists = (lambda: st.is_delta(path)) if st.remote else (lambda: Path(path).exists())   # blob or local disk
+    assert exists()
     sql(rt, admin, "DROP TABLE people")
-    assert not Path(path).exists()
+    assert not exists()
     with pytest.raises(NotFound):
         sql(rt, admin, "SELECT * FROM people")
     sql(rt, admin, "DROP TABLE IF EXISTS people")  # no error

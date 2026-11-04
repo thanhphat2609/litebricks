@@ -14,6 +14,8 @@ name: litebricks-nonprod
 
 x-worker-env: &worker-env
   LITEBRICKS_HOME: /data
+  LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env (see .env.example)}
+  AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:?set in .env (see .env.example)}
 
 x-worker: &worker
   image: litebricks:local
@@ -35,8 +37,22 @@ services:
       - "127.0.0.1:${LB_PORT:-8000}:8000"
     environment:
       LITEBRICKS_HOME: /data
+      LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env (see .env.example)}
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:?set in .env (see .env.example)}
+    depends_on:
+      - azurite    # the app also retries for 30 s while the emulator starts
     volumes:
       - lb_data:/data
+    restart: unless-stopped
+
+  # Azure Blob emulator (Azurite): same API and az:// URIs as a real storage account. Not needed when you use a real storage account.
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--location", "/data", "--skipApiVersionCheck"]
+    ports:
+      - "127.0.0.1:10000:10000"     # for Azure Storage Explorer / az cli on this machine
+    volumes:
+      - azurite_data:/data
     restart: unless-stopped
 
   # ---- queue workers (profile "workers"): same machine, shared lb_data volume, each queue has its own CPU/RAM slice.
@@ -77,3 +93,4 @@ networks:
 
 volumes:
   lb_data:
+  azurite_data:

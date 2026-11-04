@@ -1,10 +1,8 @@
 """Table data access: Polars / Arrow <-> Delta, with catalog permission checks and registration."""
 from __future__ import annotations
 
-import shutil
 import warnings
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable
 
 import polars as pl
@@ -13,7 +11,6 @@ import pyarrow.dataset as pads
 from deltalake import DeltaTable, write_deltalake
 
 from ..catalog.models import Principal, TableInfo
-from ..config import is_within
 from ..errors import AlreadyExists, BadRequest, NotFound
 
 if TYPE_CHECKING:
@@ -63,6 +60,10 @@ class TableService:
         self.store = rt.store
 
     # ------------------------------------------------------------------ helpers
+    @property
+    def _opts(self) -> dict[str, str] | None:
+        return self.rt.settings.storage.options
+
     def _path(self, info: TableInfo) -> str:
         if info.table_type == "VIEW" or not info.storage_location:
             raise BadRequest(f"'{info.full_name}' is a view and has no storage")
@@ -72,7 +73,7 @@ class TableService:
         """UNCHECKED. Open the Delta table for an already-authorised TableInfo."""
         path = self._path(info)
         try:
-            dt = DeltaTable(path)
+            dt = DeltaTable(path, storage_options=self._opts)
         except Exception as e:  # noqa: BLE001
             raise NotFound(f"Delta data for '{info.full_name}' is missing or corrupt at {path}: {e}") from None
         if version is not None:
@@ -125,13 +126,14 @@ class TableService:
                 return self.catalog.find_table(fn)
             raise
         try:
-            if external_location and _is_delta(info.storage_location):
+            if external_location and self.rt.settings.storage.is_delta(info.storage_location):
                 return info  # adopt existing Delta table as-is
-            DeltaTable.create(info.storage_location, schema=_normalize_schema(schema), mode="error")
+            DeltaTable.create(info.storage_location, schema=_normalize_schema(schema), mode="error",
+                              storage_options=self._opts)
         except Exception:
             self.catalog.unregister_table(Principal.system(), fn)
             if info.table_type == "MANAGED":
-                _rm(info.storage_location, self.rt.settings.catalogs_dir)
+                self.rt.settings.storage.rm_managed(info.storage_location)
             raise
         return info
 
@@ -161,6 +163,7 @@ class TableService:
                     self._path(info), table,
                     mode="overwrite" if mode == "overwrite" else "append",
                     schema_mode="overwrite" if (mode == "overwrite" and overwrite_schema) else None,
+                    storage_options=self._opts,
                 )
             except Exception as e:  # noqa: BLE001
                 raise BadRequest(f"Write to '{fn}' failed: {e}") from None
@@ -168,10 +171,10 @@ class TableService:
             info = self.catalog.register_table(p, fn, "MANAGED", comment=comment)
             created = True
             try:
-                write_deltalake(info.storage_location, table, mode="error")
+                write_deltalake(info.storage_location, table, mode="error", storage_options=self._opts)
             except Exception as e:  # noqa: BLE001
                 self.catalog.unregister_table(Principal.system(), fn)
-                _rm(info.storage_location, self.rt.settings.catalogs_dir)
+                self.rt.settings.storage.rm_managed(info.storage_location)
                 raise BadRequest(f"Creating '{fn}' failed: {e}") from None
         self.catalog.touch_table(fn)
         if sources:
@@ -188,7 +191,7 @@ class TableService:
         self.open_delta(info, version)  # validates existence/version early with clear errors
         if isinstance(version, str):
             version = self.open_delta(info, version).version()
-        return pl.scan_delta(path, version=version)
+        return pl.scan_delta(path, version=version, storage_options=self._opts)
 
     def read(self, p: Principal, full_name: str, version: int | str | None = None,
              limit: int | None = None) -> pl.DataFrame:
@@ -236,7 +239,7 @@ class TableService:
     def drop(self, p: Principal, full_name: str) -> None:
         info = self.catalog.unregister_table(p, self._norm(full_name))
         if info.table_type == "MANAGED":
-            _rm(info.storage_location, self.rt.settings.catalogs_dir)
+            self.rt.settings.storage.rm_managed(info.storage_location)
 
     def delete_where(self, p: Principal, full_name: str, predicate: str | None) -> dict:
         info = self._modify_access(p, self._norm(full_name))
@@ -318,15 +321,6 @@ def sql_type(t: pa.DataType) -> str:
 
 def _normalize_schema(schema: pa.Schema) -> pa.Schema:
     return _normalize_arrow(schema.empty_table()).schema
-
-
-def _is_delta(path: str | None) -> bool:
-    return bool(path) and (Path(path) / "_delta_log").is_dir()
-
-
-def _rm(path: str | None, allowed_root: Path) -> None:
-    if path and Path(path).exists() and is_within(Path(path), allowed_root):
-        shutil.rmtree(path, ignore_errors=True)
 
 
 def _parse_ts(value: str) -> datetime:

@@ -127,13 +127,19 @@ def render(rows, target: str, master_host: str) -> str:
                 f"      LITEBRICKS_DUCKDB_THREADS: {r['duckdb_threads']}",
                 f"      LITEBRICKS_DISK_BUDGET_MB: {r['disk_mib']}   # advisory: Docker cannot hard-limit disk"]
         if target == "nonprod":
-            out += ["      LITEBRICKS_HOME: /data", "    profiles: [\"workers\"]",
+            out += ["      LITEBRICKS_HOME: /data",
+                    "      LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env}",
+                    "      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:?set in .env}",
+                    "    profiles: [\"workers\"]",
                     "    volumes:", "      - lb_data:/data",
                     "    depends_on:", "      litebricks:", "        condition: service_healthy"]
         else:
             out += ["      LITEBRICKS_HOME: /scratch",
                     "      LITEBRICKS_METASTORE_URL: ${LITEBRICKS_METASTORE_URL:?set in .env}",
                     "      LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env}",
+                    *[f"      {k}: ${{{k}:-}}" for k in ("AZURE_STORAGE_ACCOUNT_NAME", "AZURE_STORAGE_ACCOUNT_KEY",
+                                                         "AZURE_STORAGE_SAS_TOKEN", "AZURE_STORAGE_CONNECTION_STRING",
+                                                         "AZURE_CLIENT_ID")],
                     "      LITEBRICKS_SECRET_KEY_FILE: /run/secrets/lb_secret_key",
                     f"      LITEBRICKS_MASTER: {master_host}",
                     "    volumes:", f"      - scratch-{n}:/scratch",

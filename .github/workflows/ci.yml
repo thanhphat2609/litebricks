@@ -16,6 +16,16 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev]"
       - run: python -m pytest -o addopts="" -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start Azurite (Azure Blob emulator)
+        run: |
+          npm install -g azurite@3.35.0
+          azurite-blob --silent --skipApiVersionCheck --location "$RUNNER_TEMP/azurite" &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:10000/devstoreaccount1 && break; sleep 1; done
+      - name: Whole backend suite again with Delta tables on Azure Blob
+        run: LITEBRICKS_TEST_AZURE=all python -m pytest -o addopts="" -q
 
   frontend:
     runs-on: ubuntu-latest

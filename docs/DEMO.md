@@ -19,7 +19,7 @@ joins verified). CI runs the whole path (Part B steps 1 to 8) against real MySQL
 | # | Step | Command (PowerShell) | You should see |
 |---|---|---|---|
 | 1 | Prerequisites | Docker Desktop running with at least 6 GB RAM (SQL Server alone needs 2 GB); ports 8000 free | `docker version` prints client and server |
-| 2 | Start LiteBricks **first** | `cd infrastructure\non-prod; copy .env.example .env; docker compose up -d --build` | first build takes several minutes; it creates the shared network `litebricks-net` |
+| 2 | Start LiteBricks **first** | `cd infrastructure\non-prod; copy .env.example .env; docker compose up -d --build` | first build takes several minutes; it starts LiteBricks and Azurite (the Azure Blob emulator that holds the Delta tables) and creates the shared network `litebricks-net` |
 | 3 | Wait for healthy | `docker compose ps` | `litebricks` is `healthy` |
 | 4 | Get the sign-in token | `docker compose exec litebricks cat /data/admin_token` | a string starting `lbt_`; copy it |
 | 5 | Start the three source databases | `cd example-sources; copy .env.example .env; docker compose up -d` | the first start downloads about 2 GB of images |
@@ -349,7 +349,7 @@ Lineage is recorded automatically from what the scripts read and write. It start
 | `network litebricks-net ... could not be found` when starting the sources | Start LiteBricks first (Part A step 2) |
 | A task fails | Open the run, click the task, read the log. Fix the file in the Workspace and **Run now** again (everything is re-runnable, tables are overwritten) |
 | `CREATE CONNECTION` says it already exists | `DROP CONNECTION shop_mysql;` and create it again |
-| LiteBricks is stuck | `docker compose restart litebricks` in `non-prod` |
+| LiteBricks is stuck, or says it cannot reach Azure storage | `docker compose restart azurite litebricks` in `non-prod` (`docker compose ps` must show `azurite` running) |
 | Full reset | `docker compose down -v` in `non-prod` (LiteBricks data) and/or in `example-sources` (the databases), then Part A |
 
 ## What to say if asked

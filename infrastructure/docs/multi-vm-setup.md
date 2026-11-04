@@ -3,6 +3,8 @@
 > **Status: design + deployment files only.** The pieces this relies on (Postgres metastore, queue table, `litebricks worker`,
 > object-storage tables) are the planned **P11** work in [PLAN.md](../../PLAN.md). v0.1.0 runs on one VM. Nothing here has been run.
 
+**Storage (PLAN.md P11a):** object storage is **Azure Blob Storage** everywhere: a real storage account here, the Azurite emulator in non-prod (same `az://` URIs and `AZURE_STORAGE_*` variables). Managed Delta tables on blob already work in the code; the prod files below use these variables but have not been run.
+
 ![architecture](../../docs/architecture.svg)
 
 ## Roles
@@ -11,7 +13,7 @@
 |---|---|---|
 | **Master** | Caddy (HTTPS) → LiteBricks API + UI + scheduler/orchestrator, Postgres (metastore + queue table) | 443 only |
 | **Worker** (1..N) | One container per queue (`litebricks worker --queue X`), sized by `gen_queues.py` | none |
-| **Object storage** | S3-compatible bucket holding the Delta tables and volumes | no (IAM / keys) |
+| **Object storage** | Azure Blob container (plain Blob, hierarchical namespace off) holding the Delta tables; volumes and run logs move there later | no (managed identity / keys) |
 
 ```
 users ──443──► MASTER VM ──────────────────────────────┐
@@ -20,7 +22,7 @@ users ──443──► MASTER VM ───────────────
                                                        │                              │ claim / heartbeat / finish
         WORKER VM-A: default ×3, heavy ×1  ────────────┤  (workers dial OUT to master; │ (SELECT … FOR UPDATE SKIP LOCKED)
         WORKER VM-B: heavy ×1              ────────────┘   master never dials workers) │
-                          └── all read/write Delta tables in S3 ◄──────────────────────┘
+                          └── all read/write Delta tables in Azure Blob ◄──────────────────────┘
 ```
 
 Workers **connect to the master**, not the other way round, so worker VMs need no inbound ports and can be added or removed freely.
@@ -112,7 +114,7 @@ Do not run A and B together on the same VM (they would start duplicate workers).
 | Variable | Meaning |
 |---|---|
 | `LITEBRICKS_METASTORE_URL` | Postgres DSN for catalog + queue tables (SQLite path when unset: today's behaviour) |
-| `LITEBRICKS_STORAGE_URI` | `s3://…` root for Delta tables and volumes (local path when unset) |
+| `LITEBRICKS_STORAGE_URI` | `az://<container>[/<prefix>]` root for Delta tables (local disk when unset). Credentials: `AZURE_STORAGE_ACCOUNT_NAME` + managed identity, or `_KEY` / `_SAS_TOKEN` / `AZURE_STORAGE_CONNECTION_STRING` |
 | `LITEBRICKS_SECRET_KEY_FILE` | where to read the Fernet key from |
 | `LITEBRICKS_QUEUE`, `litebricks worker --queue --concurrency` | queues to consume, parallel tasks |
 | `LITEBRICKS_DUCKDB_MEMORY_LIMIT`, `LITEBRICKS_DUCKDB_THREADS` | per-task engine limits (config.py today hard-codes 2GB / 4) |

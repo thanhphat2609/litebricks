@@ -1,12 +1,26 @@
+import os
+import uuid
+
 import pytest
 
 from litebricks.runtime import Runtime
 
+# LITEBRICKS_TEST_AZURE=all runs the WHOLE suite with Delta data on Azure Blob (Azurite or a real account; see test_storage.py),
+# one blob prefix per test, removed afterwards.
+AZURE_ALL = os.environ.get("LITEBRICKS_TEST_AZURE") == "all"
+
 
 @pytest.fixture
-def rt(tmp_path):
-    r = Runtime.open(tmp_path / "home")
+def rt(tmp_path, monkeypatch):
+    if AZURE_ALL:
+        monkeypatch.setenv("AZURE_STORAGE_CONNECTION_STRING",
+                           os.environ.get("AZURE_STORAGE_CONNECTION_STRING") or "UseDevelopmentStorage=true")
+        r = Runtime.open(tmp_path / "home", storage_uri=f"az://litebricks-test/suite-{uuid.uuid4().hex[:10]}")
+    else:
+        r = Runtime.open(tmp_path / "home")
     yield r
+    if AZURE_ALL:
+        r.settings.storage._delete_prefix(r.settings.storage.prefix)
     r.close()
 
 

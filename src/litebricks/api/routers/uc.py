@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from ...catalog.models import Principal
 from ...errors import BadRequest
+from ...storage import is_remote
 from ...runtime import Runtime
 from ..deps import current_principal, get_rt
 
@@ -133,7 +134,8 @@ def list_tables(catalog_name: str, schema_name: str, p: Principal = Depends(curr
 def create_external_table(body: ExternalTableCreate, p: Principal = Depends(current_principal),
                           rt: Runtime = Depends(get_rt)):
     """Register an existing Delta table at a path (admin only). Create new tables with SQL."""
-    if not (Path(body.storage_location).expanduser() / "_delta_log").is_dir():
+    if not rt.settings.storage.is_delta(body.storage_location if is_remote(body.storage_location)
+                                        else str(Path(body.storage_location).expanduser())):
         raise BadRequest("storage_location must be an existing Delta table (a directory containing _delta_log)")
     import pyarrow as pa
     info = rt.tables.create_table(p, body.name, pa.schema([]), body.comment,

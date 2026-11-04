@@ -551,6 +551,8 @@ class JobService:
                    "LITEBRICKS_TASK_KEY": task["task_key"],
                    "LITEBRICKS_PARAMS": json.dumps(params),
                    "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+            if self.settings.storage_uri:   # the task must read and write the same storage as the server
+                env["LITEBRICKS_STORAGE_URI"] = self.settings.storage_uri
             kwargs: dict[str, Any] = {}
             if os.name == "nt":
                 kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP

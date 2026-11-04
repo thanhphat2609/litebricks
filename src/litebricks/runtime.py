@@ -18,6 +18,7 @@ DEFAULT_SCHEMA = "default"
 class Runtime:
     def __init__(self, settings: Settings):
         self.settings = settings
+        settings.storage.ensure_ready()
         self.store = Metastore(settings.metastore_path)
         self.catalog = CatalogService(settings, self.store)
         from .connections.service import ConnectionService

@@ -17,7 +17,13 @@ name: litebricks-worker
 x-worker-env: &worker-env
   LITEBRICKS_HOME: /scratch
   LITEBRICKS_METASTORE_URL: ${LITEBRICKS_METASTORE_URL:?set in .env (use the limited lb_worker role)}
-  LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env}
+  LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env}   # az://<container>[/<prefix>]
+  # Azure Blob credentials: same variable names in every environment. Prefer a managed identity (account name only).
+  AZURE_STORAGE_ACCOUNT_NAME: ${AZURE_STORAGE_ACCOUNT_NAME:-}
+  AZURE_STORAGE_ACCOUNT_KEY: ${AZURE_STORAGE_ACCOUNT_KEY:-}
+  AZURE_STORAGE_SAS_TOKEN: ${AZURE_STORAGE_SAS_TOKEN:-}
+  AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+  AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}              # only for a user-assigned managed identity
   LITEBRICKS_SECRET_KEY_FILE: /run/secrets/lb_secret_key
   LITEBRICKS_MASTER: ${LB_MASTER_HOST:?set in .env}
 

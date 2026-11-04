@@ -23,6 +23,8 @@ dependencies = [
   "pymssql",
   "psycopg2-binary",
   "fastapi>=0.110",
+  "azure-storage-blob>=12.19",
+  "azure-identity>=1.15",
   "uvicorn[standard]>=0.29",
   "pydantic>=2",
 ]

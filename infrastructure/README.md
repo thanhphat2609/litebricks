@@ -23,11 +23,14 @@ infrastructure/
 ```powershell
 cd infrastructure\non-prod
 copy .env.example .env
-docker compose up -d --build                      # LiteBricks only, http://127.0.0.1:8000
+docker compose up -d --build                      # LiteBricks + Azurite (Azure Blob emulator), http://127.0.0.1:8000
 docker compose --profile workers up -d --build    # + queue workers: worker-default, worker-heavy
 docker compose exec litebricks cat /data/admin_token    # sign-in token
 docker compose down -v                            # wipe everything
 ```
+
+Delta tables are stored in Azure Blob in every environment: here in the `azurite` container (`LITEBRICKS_STORAGE_URI` and `AZURE_STORAGE_CONNECTION_STRING` in `.env`), in prod in a real storage account
+(same variables, see the comments in the `.env.example` files). To use a real account locally, change those two values and skip Azurite.
 
 The demo's source databases are a second compose file: `example-sources/` (start LiteBricks first, it creates the shared network
 `litebricks-net`; then `cd example-sources; copy .env.example .env; docker compose up -d`). LiteBricks reaches them with the host names
@@ -79,6 +82,6 @@ docker compose -f docker-compose.yml -f docker-compose.queues.generated.yml --pr
 
 ## Caveats
 
-- These files were written without a Docker engine available, so they have **not been built or run yet**. First step on a machine
-  with Docker: `docker compose up -d --build` in `non-prod`, then check `docker compose ps` for `healthy`.
+- CI builds the image and starts the non-prod stack plus the three example databases, then runs the demo path through the API. **Not run anywhere yet:** the `workers`
+  profile (only `docker compose config` is checked), the `prod/multi-vm` files (same), and Docker Desktop on Windows. On a Docker machine start with `docker compose up -d --build` in `non-prod` and check `docker compose ps` for `healthy`.
 - A job is an OS process inside the `litebricks` container with the server's file access (see the security notes in the README).

@@ -102,7 +102,7 @@
   <path class="ln" d="M540 594 V622" marker-end="url(#a)"/>
   <path class="ln" d="M780 594 V622" marker-end="url(#a)"/>
   <rect x="40" y="622" width="580" height="60" rx="10" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.5"/>
-  <text x="330" y="647" text-anchor="middle" class="t">Shared object storage (S3-compatible)</text>
+  <text x="330" y="647" text-anchor="middle" class="t">Shared object storage (Azure Blob; Azurite locally)</text>
   <text x="330" y="666" text-anchor="middle" class="s">Delta tables · volumes · run logs, visible to every VM</text>
   <rect x="640" y="622" width="280" height="60" rx="10" fill="#cffafe" stroke="#0891b2" stroke-width="1.5"/>
   <text x="780" y="647" text-anchor="middle" class="t">External databases</text>

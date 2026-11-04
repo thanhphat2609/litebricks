@@ -30,7 +30,13 @@ services:
     environment:
       LITEBRICKS_HOME: /data
       LITEBRICKS_METASTORE_URL: postgresql://litebricks:${POSTGRES_PASSWORD}@postgres:5432/litebricks
-      LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?s3://bucket/prefix shared with workers}
+      LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?az://container[/prefix] shared with workers}
+      # Azure Blob credentials: same variable names in every environment. Prefer a managed identity (account name only).
+      AZURE_STORAGE_ACCOUNT_NAME: ${AZURE_STORAGE_ACCOUNT_NAME:-}
+      AZURE_STORAGE_ACCOUNT_KEY: ${AZURE_STORAGE_ACCOUNT_KEY:-}
+      AZURE_STORAGE_SAS_TOKEN: ${AZURE_STORAGE_SAS_TOKEN:-}
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}              # only for a user-assigned managed identity
       LITEBRICKS_EXECUTION: queue        # this VM only enqueues; it does not run job tasks itself
     volumes:
       - lb_data:/data                    # secret.key, admin_token

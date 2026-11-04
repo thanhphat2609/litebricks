@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ..config import Settings, is_within, norm_ident
+from ..storage import is_remote
 from ..errors import (AlreadyExists, BadRequest, Conflict, InvalidName, NotFound, PermissionDenied,
                       Unauthenticated)
 from .models import (ACCOUNT_USERS, CatalogInfo, GrantInfo, Principal, SchemaInfo, TableInfo,
@@ -213,6 +214,7 @@ class CatalogService:
         self.store.execute("DELETE FROM catalogs WHERE name=?", (n,))
         self._drop_grants("CATALOG", n)
         self._rmtree(self.settings.catalogs_dir / n, self.settings.catalogs_dir)
+        self.settings.storage.rm_namespace(n)
         for d in volume_dirs:
             self._rmtree(d, self.settings.volumes_dir)
         self.store.audit(p.name, "DELETE_CATALOG", n, detail={"force": force})
@@ -283,13 +285,14 @@ class CatalogService:
         self.store.execute("DELETE FROM schemas WHERE catalog=? AND name=?", (c, s))
         self._drop_grants("SCHEMA", fn)
         self._rmtree(self.settings.catalogs_dir / c / s, self.settings.catalogs_dir)
+        self.settings.storage.rm_namespace(c, s)
         for d in vols:
             self._rmtree(d, self.settings.volumes_dir)
         self.store.audit(p.name, "DELETE_SCHEMA", fn, detail={"force": force})
 
     # ------------------------------------------------------------------ tables
-    def managed_table_path(self, catalog: str, schema: str, table: str) -> Path:
-        return self.settings.catalogs_dir / catalog / schema / table
+    def managed_table_path(self, catalog: str, schema: str, table: str) -> str:
+        return self.settings.storage.table_location(catalog, schema, table)
 
     def register_table(self, p: Principal, full_name: str, table_type: str,
                        storage_location: str | None = None, view_definition: str | None = None,
@@ -305,9 +308,10 @@ class CatalogService:
                 raise PermissionDenied("Only admins can create external tables (they reference arbitrary paths)")
             if not storage_location:
                 raise BadRequest("External tables need a storage_location")
-            location = str(Path(storage_location).expanduser().resolve())
+            location = (storage_location if is_remote(storage_location)
+                        else str(Path(storage_location).expanduser().resolve()))
         elif table_type == "MANAGED":
-            location = str(self.managed_table_path(c, s, t))
+            location = self.managed_table_path(c, s, t)
         elif table_type == "VIEW":
             if not view_definition:
                 raise BadRequest("Views need a view_definition")
