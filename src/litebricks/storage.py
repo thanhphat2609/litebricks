@@ -90,11 +90,13 @@ class Storage:
             if p.get("SharedAccessSignature"):
                 opts["azure_storage_sas_key"] = p["SharedAccessSignature"]
             if p.get("AccountName") == _EMULATOR_ACCOUNT:
-                # Azurite. delta-rs only commits correctly with the emulator flag (a plain custom endpoint fails with
-                # "Invalid table version"); the endpoint is the host only, so docker service names work too.
+                # Azurite. delta-rs only works fully with the emulator flag (a plain custom endpoint fails overwrite/delete
+                # with "Invalid table version"), but the flag alone always connects to 127.0.0.1 and ignores any endpoint
+                # option. The host is therefore passed through the AZURITE_BLOB_STORAGE_URL variable that object_store reads,
+                # which is what makes a docker service name such as http://azurite:10000 work.
                 u = urlparse(p.get("BlobEndpoint") or _EMULATOR_BLOB)
+                os.environ["AZURITE_BLOB_STORAGE_URL"] = f"{u.scheme}://{u.netloc}"
                 opts["azure_storage_use_emulator"] = "true"
-                opts["azure_storage_endpoint"] = f"{u.scheme}://{u.netloc}"
                 opts["azure_allow_http"] = "true"
         else:
             name = env.get("AZURE_STORAGE_ACCOUNT_NAME")

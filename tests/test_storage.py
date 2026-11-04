@@ -38,6 +38,7 @@ def test_bad_uri(tmp_path, uri):
 
 
 def test_options_from_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("AZURITE_BLOB_STORAGE_URL", "")   # storage.py sets this variable; setenv makes pytest undo it
     for k in ("AZURE_STORAGE_CONNECTION_STRING", "AZURE_STORAGE_ACCOUNT_NAME", "AZURE_STORAGE_ACCOUNT_KEY",
               "AZURE_STORAGE_SAS_TOKEN", "AZURE_CLIENT_ID"):
         monkeypatch.delenv(k, raising=False)
@@ -51,13 +52,14 @@ def test_options_from_env(tmp_path, monkeypatch):
     monkeypatch.setenv("AZURE_STORAGE_CONNECTION_STRING", "UseDevelopmentStorage=true")
     o = mk().options
     assert o["azure_storage_account_name"] == "devstoreaccount1" and o["azure_allow_http"] == "true"
-    assert o["azure_storage_use_emulator"] == "true" and o["azure_storage_endpoint"] == "http://127.0.0.1:10000"
+    assert o["azure_storage_use_emulator"] == "true" and os.environ["AZURITE_BLOB_STORAGE_URL"] == "http://127.0.0.1:10000"
     monkeypatch.setenv("AZURE_STORAGE_CONNECTION_STRING",
                        "AccountName=devstoreaccount1;AccountKey=k;BlobEndpoint=http://azurite:10000/devstoreaccount1")
-    assert mk().options["azure_storage_endpoint"] == "http://azurite:10000"        # docker service host
+    mk().options
+    assert os.environ["AZURITE_BLOB_STORAGE_URL"] == "http://azurite:10000"        # docker service host, not 127.0.0.1
     monkeypatch.setenv("AZURE_STORAGE_CONNECTION_STRING",
                        "AccountName=real;AccountKey=k;EndpointSuffix=core.windows.net")
-    assert "azure_storage_endpoint" not in mk().options and "azure_storage_use_emulator" not in mk().options
+    assert "azure_storage_use_emulator" not in mk().options
 
 
 def test_parse_connection_string():
