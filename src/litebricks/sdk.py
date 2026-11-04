@@ -132,7 +132,15 @@ def connection(name: str):
         c.write(df, "orders_copy", if_exists="replace")
         c.execute("DELETE FROM staging WHERE day < '2024-01-01'")
     """
-    return runtime().connections.open(_principal(), name)
+    handle = runtime().connections.open(_principal(), name)
+    plain_read = handle.read
+
+    def read(*args, **kwargs):          # a read from an external database is a lineage source for what is written next
+        result = plain_read(*args, **kwargs)
+        _read.append(f"connection:{name}")
+        return result
+    handle.read = read
+    return handle
 
 
 def read_sql(name: str, query: str, partition_on: str | None = None, partition_num: int | None = None) -> pl.DataFrame:

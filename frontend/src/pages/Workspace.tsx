@@ -9,6 +9,7 @@ const langOf = (p: string) => {
   const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase()
   return ({ py: 'python', sql: 'sql', md: 'markdown', yml: 'yaml', yaml: 'yaml', json: 'json' } as Record<string, string>)[ext] ?? 'plaintext'
 }
+const isYaml = (p: string | null) => !!p && /\.ya?ml$/i.test(p)
 const parentOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
 const TEMPLATE = `import litebricks as lb
 
@@ -20,6 +21,22 @@ df = lb.sql("SELECT 1 AS id, 'hello' AS msg")
 
 lb.write_table(df, "main.default.hello_job", mode="overwrite")
 print("wrote", df.height, "rows")
+`
+
+const yamlTemplate = (home: string) => `# A pipeline: this file is the source of truth for the job. Save, then press "Sync as job".
+name: my_pipeline
+description: What this pipeline does
+# schedule:
+#   cron: "0 2 * * *"
+#   timezone: UTC
+#   paused: true
+tasks:
+  - key: first_task
+    file: ${home}/first_task.py
+  - key: second_task
+    file: ${home}/second_task.py
+    depends_on: [first_task]
+    retries: 1
 `
 
 export default function WorkspacePage({ me }: { me: Me }) {
@@ -64,12 +81,27 @@ export default function WorkspacePage({ me }: { me: Me }) {
     } catch (e) { setErr(errMsg(e)) }
   }
 
-  const save = async () => {
+  const [jobId, setJobId] = useState<string | null>(null)
+  const save = async (): Promise<boolean> => {
     const p = currentRef.current
-    if (!p) return
+    if (!p) return false
     const text = contentRef.current
-    try { await api.put('/api/2.0/workspace/file', { path: p, content: text, overwrite: true }); setSaved(text); setMsg('Saved'); setErr(null) }
-    catch (e) { setErr(errMsg(e)) }
+    try { await api.put('/api/2.0/workspace/file', { path: p, content: text, overwrite: true }); setSaved(text); setMsg('Saved'); setErr(null); return true }
+    catch (e) { setErr(errMsg(e)); return false }
+  }
+  // YAML pipelines: validate only, or save + create/update the job defined by the file
+  const yamlAction = async (sync: boolean) => {
+    if (!current) return
+    setErr(null); setMsg(null); setJobId(null)
+    try {
+      if (sync) {
+        if (contentRef.current !== saved && !(await save())) return
+        const r = await api.post<{ created: boolean; job: { id: string; name: string } }>('/api/2.1/jobs/yaml/sync', { path: current })
+        setMsg(`${r.created ? 'Created' : 'Updated'} job "${r.job.name}" from this file`); setJobId(r.job.id)
+      } else {
+        await api.post('/api/2.1/jobs/yaml/validate', { content: contentRef.current }); setMsg('YAML is valid')
+      }
+    } catch (e) { setErr(errMsg(e)) }
   }
 
   const baseDir = current ? parentOf(current) : me.home
@@ -78,7 +110,7 @@ export default function WorkspacePage({ me }: { me: Me }) {
     try {
       if (dialog === 'file') {
         const path = input.includes('/') ? input : `${baseDir}/${input}`
-        await api.put('/api/2.0/workspace/file', { path, content: path.endsWith('.py') ? TEMPLATE : '', overwrite: false })
+        await api.put('/api/2.0/workspace/file', { path, content: path.endsWith('.py') ? TEMPLATE : isYaml(path) ? yamlTemplate(me.home + '/etl') : '', overwrite: false })
         await load(parentOf(path)); setOpen((o) => ({ ...o, [parentOf(path)]: true })); setDialog(null); await openFile(path)
       } else if (dialog === 'folder') {
         const path = input.includes('/') ? input : `${baseDir}/${input}`
@@ -129,8 +161,9 @@ export default function WorkspacePage({ me }: { me: Me }) {
             <div className="toolbar">
               <code className="path">{current}{dirty ? ' ●' : ''}</code>
               <span className="grow" />
-              {msg && !dirty && <span className="ok-text">{msg}</span>}
+              {msg && !dirty && <span className="ok-text">{msg}{jobId && <> — <a href={`/jobs/${jobId}`} onClick={(e) => { e.preventDefault(); nav(`/jobs/${jobId}`) }}>open job</a></>}</span>}
               <button className="primary" disabled={!dirty} onClick={save} title="Ctrl+S">Save</button>
+              {isYaml(current) && <><button onClick={() => yamlAction(false)}>Validate</button><button className="primary" onClick={() => yamlAction(true)} title="Create or update the job defined by this file">Sync as job</button></>}
               {current.endsWith('.py') && <button onClick={() => { setInput(current.split('/').pop()!.replace(/\.py$/, '')); setDialog('job') }}>Create job…</button>}
               <button onClick={() => { setInput(current.split('/').pop()!); setDialog('rename') }}>Rename</button>
               <button className="danger" onClick={() => setDialog('delete')}>Delete</button>
@@ -146,7 +179,7 @@ export default function WorkspacePage({ me }: { me: Me }) {
           <ErrorBox error={err} />
           <label className="field">{dialog === 'job' ? 'Job name' : 'Name or full path'}
             <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && input && submit()}
-              placeholder={dialog === 'file' ? 'etl/load_orders.py' : dialog === 'folder' ? 'etl' : ''} /></label>
+              placeholder={dialog === 'file' ? 'etl/load_orders.py  or  jobs/daily.yaml' : dialog === 'folder' ? 'etl' : ''} /></label>
           {(dialog === 'file' || dialog === 'folder') && <p className="hint">Relative names are created in <code>{baseDir || '/'}</code>.</p>}
           <div className="row end"><button onClick={() => setDialog(null)}>Cancel</button><button className="primary" disabled={!input} onClick={submit}>{dialog === 'job' ? 'Create job' : 'OK'}</button></div>
         </Modal>

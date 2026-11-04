@@ -39,6 +39,9 @@ services:
       LITEBRICKS_HOME: /data
       LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env (see .env.example)}
       AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:?set in .env (see .env.example)}
+      LITEBRICKS_AUTH_MODE: ${LITEBRICKS_AUTH_MODE:-token}               # "email" = demo email sign-in (unverified), see .env.example
+      LITEBRICKS_ADMIN_EMAIL: ${LITEBRICKS_ADMIN_EMAIL:-admin@gmail.com}
+      LITEBRICKS_ALLOWED_EMAIL_DOMAINS: ${LITEBRICKS_ALLOWED_EMAIL_DOMAINS:-gmail.com}
     depends_on:
       - azurite    # the app also retries for 30 s while the emulator starts
     volumes:

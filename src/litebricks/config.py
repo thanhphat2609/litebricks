@@ -11,6 +11,9 @@ from .errors import InvalidName
 
 ENV_HOME = "LITEBRICKS_HOME"
 ENV_STORAGE_URI = "LITEBRICKS_STORAGE_URI"
+ENV_AUTH_MODE = "LITEBRICKS_AUTH_MODE"
+ENV_ADMIN_EMAIL = "LITEBRICKS_ADMIN_EMAIL"
+ENV_EMAIL_DOMAINS = "LITEBRICKS_ALLOWED_EMAIL_DOMAINS"
 _IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]{0,127}$")
 
 
@@ -43,6 +46,9 @@ class Settings:
     query_timeout_seconds: int = 300
     auth_disabled: bool = False
     storage_uri: str | None = None   # az://container[/prefix] for Delta table data; None = local disk under <home>/catalogs
+    auth_mode: str = "token"         # "token" (access tokens) or "email" (demo email sign-in, NOT verified; see catalog/accounts.py)
+    admin_email: str = "admin@gmail.com"
+    allowed_email_domains: tuple = ("gmail.com",)
 
     @cached_property
     def storage(self):
@@ -78,6 +84,12 @@ def load_settings(home: str | os.PathLike | None = None, **overrides) -> Setting
     """Resolve settings. Priority: explicit arg > $LITEBRICKS_HOME > ./lb_data."""
     root = Path(home or os.environ.get(ENV_HOME) or "lb_data").expanduser().resolve()
     overrides.setdefault("storage_uri", os.environ.get(ENV_STORAGE_URI) or None)
+    overrides.setdefault("auth_mode", (os.environ.get(ENV_AUTH_MODE) or "token").strip().lower())
+    overrides.setdefault("admin_email", (os.environ.get(ENV_ADMIN_EMAIL) or "admin@gmail.com").strip())
+    overrides.setdefault("allowed_email_domains", tuple(
+        d.strip().lower() for d in (os.environ.get(ENV_EMAIL_DOMAINS) or "gmail.com").split(",") if d.strip()))
+    if overrides["auth_mode"] not in ("token", "email"):
+        raise ValueError(f"{ENV_AUTH_MODE} must be 'token' or 'email', got '{overrides['auth_mode']}'")
     s = Settings(home=root, **overrides)
     s.ensure_dirs()
     return s

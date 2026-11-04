@@ -10,7 +10,7 @@
 #   python3 ../../../scripts/gen_queues.py --target worker-vm --queues default:1,heavy:2
 #   docker compose -f docker-compose.workers.generated.yml up -d
 #
-# Requires the planned P11 code (`litebricks worker`); not runnable against v0.1.0. See infrastructure/docs/multi-vm-setup.md.
+# Requires the planned P11 code (`litebricks worker`); not runnable against v0.2.0. See infrastructure/docs/multi-vm-setup.md.
 
 name: litebricks-worker
 

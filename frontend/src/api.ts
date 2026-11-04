@@ -64,7 +64,7 @@ export const api = {
 }
 
 // ---------------------------------------------------------------- types
-export interface Me { name: string; is_admin: boolean; groups: string[]; home: string }
+export interface Me { name: string; is_admin: boolean; groups: string[]; home: string; display_name: string; email: string | null }
 export interface CatalogInfo { name: string; owner: string; comment: string | null; created_at: string; updated_at: string }
 export interface SchemaInfo extends CatalogInfo { catalog: string; full_name: string }
 export interface TableInfo {
@@ -95,13 +95,24 @@ export interface Job {
   id: string; name: string; description: string | null; owner: string
   schedule: { cron: string; timezone: string; paused: boolean } | null
   max_concurrent_runs: number; timeout_seconds: number | null; tasks: TaskDef[]
+  yaml_path: string | null; yaml_sha: string | null
   created_at: string; updated_at: string; last_run?: { id: string; status: string; started_at: string | null; ended_at: string | null } | null
 }
-export interface TaskRun { task_key: string; status: string; attempt: number; started_at: string | null; ended_at: string | null; exit_code: number | null; message: string | null }
+export interface TaskRun {
+  task_key: string; status: string; attempt: number; started_at: string | null; ended_at: string | null; exit_code: number | null; message: string | null
+  script_path: string | null; script_sha: string | null; host: string | null; worker: string | null; queue: string | null
+}
+export interface LineageTask extends TaskRun { reads: string[]; writes: string[] }
+export interface LineageRun extends Omit<Run, 'tasks' | 'parameters'> { tasks: LineageTask[] }
+export interface EmailLoginResult {
+  status: 'OK' | 'NEEDS_NAME'; token?: string; is_new?: boolean; email?: string
+  user?: { name: string; display_name: string; email: string; is_admin: boolean }
+}
 export interface Run {
   id: string; job_id: string; job_name: string; status: string; trigger: string; run_as: string
   parameters: Record<string, any>; scheduled_for: string | null; created_at: string
   started_at: string | null; ended_at: string | null; message: string | null; tasks: TaskRun[]
+  yaml_path: string | null; yaml_sha: string | null
 }
 export interface WsObject { name: string; path: string; type: 'FILE' | 'DIRECTORY'; size: number | null; modified: string }
 export interface HistoryRow { id: string; principal: string; statement: string; status: string; error: string | null; row_count: number | null; duration_ms: number | null; started_at: string }

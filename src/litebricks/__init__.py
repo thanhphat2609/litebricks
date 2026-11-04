@@ -1,5 +1,5 @@
 """LiteBricks. ``import litebricks as lb`` inside a job gives you the SDK (loaded lazily)."""
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 _SDK_NAMES = {"sql", "execute", "table", "read_table", "write_table", "param", "params", "volume_path",
               "current_user", "use", "runtime", "run_id", "connection", "read_sql", "mysql_connection",

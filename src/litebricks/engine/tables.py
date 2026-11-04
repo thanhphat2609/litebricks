@@ -177,7 +177,7 @@ class TableService:
                 self.rt.settings.storage.rm_managed(info.storage_location)
                 raise BadRequest(f"Creating '{fn}' failed: {e}") from None
         self.catalog.touch_table(fn)
-        if sources:
+        if sources or entity_type == "JOB":   # a job's write is always recorded for the run lineage view
             self.store.add_lineage(sources, fn, entity_type, entity_id)
         self.store.audit(p.name, "WRITE_TABLE", fn, detail={"mode": mode, "rows": table.num_rows})
         return {"rows": table.num_rows, "version": self.open_delta(info).version(), "created": created}

@@ -2,8 +2,8 @@
 """Run the demo happy path through the REST API and check the result (stdlib only). Used by CI; also handy as a
 pre-demo smoke test. It does exactly what docs/DEMO.md does by hand, so if this passes the written steps are sound.
 
-  python verify.py docs                       # no server needed: every etl/*.py must appear verbatim in docs/DEMO.md
-  python verify.py run --token lbt_...        # connections -> schemas -> scripts -> job -> run -> row counts
+  python verify.py docs                       # no server needed: every etl/*.py and the pipeline YAML must appear verbatim in docs/DEMO.md
+  python verify.py run --token lbt_...        # connections -> schemas -> scripts -> YAML job -> run -> row counts -> lineage
                                               # (needs LiteBricks and the three example databases running)
   options: --url http://127.0.0.1:8000, --mysql-pass, --pg-pass, --mssql-pass (defaults match .env.example)
 """
@@ -37,11 +37,12 @@ EXPECT = {  # table -> exact row count (the source data is deterministic)
 
 def check_docs() -> int:
     md = DEMO_MD.read_text(encoding="utf-8").replace("\r\n", "\n")
-    bad = [p.name for p in sorted(ETL.glob("*.py")) if p.read_text(encoding="utf-8").replace("\r\n", "\n").strip() not in md]
+    files = sorted(ETL.glob("*.py")) + sorted(ETL.glob("*.yaml"))
+    bad = [p.name for p in files if p.read_text(encoding="utf-8").replace("\r\n", "\n").strip() not in md]
     if bad:
-        print("docs/DEMO.md is out of date, these scripts are not in it verbatim:", ", ".join(bad))
+        print("docs/DEMO.md is out of date, these files are not in it verbatim:", ", ".join(bad))
         return 1
-    print(f"docs/DEMO.md contains all {len(list(ETL.glob('*.py')))} scripts verbatim")
+    print(f"docs/DEMO.md contains all {len(files)} scripts and pipeline files verbatim")
     return 0
 
 
@@ -98,11 +99,14 @@ def run(a: argparse.Namespace) -> int:
     for f in sorted(ETL.glob("*.py")):
         api.call("PUT", "/api/2.0/workspace/file",
                  {"path": f"etl/{f.name}", "content": f.read_text(encoding="utf-8"), "overwrite": True})
-    job = json.loads((ETL / "job.json").read_text(encoding="utf-8"))
-    for j in api.call("GET", "/api/2.1/jobs")["jobs"]:
-        if j["name"] == job["name"]:
+    pipeline = (ETL / "lakehouse_demo.yaml").read_text(encoding="utf-8")
+    for j in api.call("GET", "/api/2.1/jobs")["jobs"]:          # start clean: a job from an earlier run of this script
+        if j["name"] == "lakehouse_demo":
             api.call("DELETE", f"/api/2.1/jobs/{j['id']}")
-    jid = api.call("POST", "/api/2.1/jobs", job)["id"]
+    api.call("PUT", "/api/2.0/workspace/file", {"path": "jobs/lakehouse_demo.yaml", "content": pipeline, "overwrite": True})
+    synced = api.call("POST", "/api/2.1/jobs/yaml/sync", {"path": "jobs/lakehouse_demo.yaml"})   # the YAML is the job
+    jid = synced["job"]["id"]
+    print(f"   job {jid} from jobs/lakehouse_demo.yaml (version {synced['job']['yaml_sha']})")
 
     print("4. run", end=" ", flush=True)
     rid = api.call("POST", f"/api/2.1/jobs/{jid}/run-now", {"parameters": {}})["id"]
@@ -138,6 +142,19 @@ def run(a: argparse.Namespace) -> int:
     print(f"   revenue in both gold tables: {a_total} / {b_total}  {'ok' if a_total == b_total else 'MISMATCH'}")
     if a_total != b_total:
         failures.append("gold totals")
+    print("6. lineage of the run (Admin > Lineage)")
+    lin = {t["task_key"]: t for t in api.call("GET", f"/api/2.0/lineage/runs?job_id={jid}&limit=1")["runs"][0]["tasks"]}
+    want = {"bronze_orders": (["connection:shop_mysql"], ["main.bronze.shop_orders"]),
+            "bronze_customers": (["connection:crm_postgres"], ["main.bronze.crm_customers"]),
+            "bronze_products": (["connection:erp_sqlserver"], ["main.bronze.erp_products"]),
+            "silver_orders": (["main.bronze.shop_orders"], ["main.silver.orders"]),
+            "gold_daily_sales": (["main.silver.orders", "main.silver.products"], ["main.gold.daily_sales"])}
+    for key, (reads, writes) in want.items():
+        t = lin.get(key, {})
+        ok = t.get("reads") == reads and t.get("writes") == writes and bool(t.get("host")) and bool(t.get("script_sha"))
+        print(f"   {key:26} {'ok' if ok else 'MISMATCH ' + str((t.get('reads'), t.get('writes')))}")
+        if not ok:
+            failures.append(f"lineage {key}")
     print("PASS" if not failures else "FAIL: " + ", ".join(failures))
     return 1 if failures else 0
 

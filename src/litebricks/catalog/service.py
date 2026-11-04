@@ -574,12 +574,14 @@ class CatalogService:
 
         def visible(name: str) -> bool:
             try:
+                if name.startswith("connection:"):          # an external database a job read from
+                    return ev.has("USE CONNECTION", "CONNECTION", name[len("connection:"):])
                 return ev.can_access("SELECT", "TABLE", name)
             except Exception:
                 return False
 
         up = self.store.query(
-            "SELECT DISTINCT source AS name, entity_type FROM lineage WHERE target=? ORDER BY name", (fn,))
+            "SELECT DISTINCT source AS name, entity_type FROM lineage WHERE target=? AND source != '' ORDER BY name", (fn,))
         down = self.store.query(
             "SELECT DISTINCT target AS name, entity_type FROM lineage WHERE source=? ORDER BY name", (fn,))
         return {

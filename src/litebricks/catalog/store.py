@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -150,6 +151,11 @@ class Metastore:
             try:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.executescript(DDL)
+                have = {r["name"] for r in conn.execute("PRAGMA table_info(lineage)")}
+                for col in ("run_id", "task_key"):      # which job run / task wrote the target (lineage per run)
+                    if col not in have:
+                        conn.execute(f"ALTER TABLE lineage ADD COLUMN {col} TEXT")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_lineage_run ON lineage(run_id)")
                 conn.execute(
                     "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
                     (str(SCHEMA_VERSION),),
@@ -164,6 +170,17 @@ class Metastore:
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA busy_timeout=30000")
         return conn
+
+    def ensure_columns(self, table: str, columns: dict[str, str]) -> None:
+        """Add columns that an older database file does not have yet (``CREATE TABLE IF NOT EXISTS`` never alters)."""
+        conn = self._connect()
+        try:
+            have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            for col, decl in columns.items():
+                if col not in have:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+        finally:
+            conn.close()
 
     def register_ddl(self, ddl: str) -> None:
         """Let other subsystems (jobs) add their tables to the same database."""
@@ -213,13 +230,22 @@ class Metastore:
         )
 
     def add_lineage(self, sources: Iterable[str], target: str, entity_type: str,
-                    entity_id: str | None = None) -> None:
+                    entity_id: str | None = None, task_key: str | None = None) -> None:
         now = utcnow()
-        rows = [(s, target, entity_type, entity_id, now) for s in dict.fromkeys(sources) if s != target]
+        run_id = entity_id if entity_type == "JOB" else None
+        if entity_type == "JOB" and task_key is None:
+            task_key = os.environ.get("LITEBRICKS_TASK_KEY")   # set by the job runner for the task process
+        rows = [(s, target, entity_type, entity_id, now, run_id, task_key)
+                for s in dict.fromkeys(sources) if s != target]
+        if not rows and run_id:
+            # a job wrote a table that reads nothing from the catalog (e.g. "select 1"): still record the write for the run
+            # view, with an empty source that the table-level lineage lists ignore
+            rows = [("", target, entity_type, entity_id, now, run_id, task_key)]
         if not rows:
             return
         with self.tx() as conn:
             conn.executemany(
-                "INSERT INTO lineage(source, target, entity_type, entity_id, created_at) VALUES (?,?,?,?,?)",
+                "INSERT INTO lineage(source, target, entity_type, entity_id, created_at, run_id, task_key)"
+                " VALUES (?,?,?,?,?,?,?)",
                 rows,
             )

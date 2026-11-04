@@ -1,6 +1,6 @@
 # LiteBricks — a lightweight Databricks-style lakehouse
 
-A single-node, single-process (today, v0.1.0; scale-out is designed in P11) "Databricks lite": same mental model and UI layout as Databricks
+A single-node, single-process (today, v0.2.0; scale-out is designed in P11) "Databricks lite": same mental model and UI layout as Databricks
 (Catalog Explorer, SQL Editor, Workspace, Jobs, Compute), but the engines are **DuckDB** (SQL, the
 role Trino / SQL Warehouse plays) and **Polars** (DataFrames, the role Spark plays). No JVM, no cluster.
 
@@ -129,12 +129,12 @@ tests/
 | Phase | Status |
 |---|---|
 | P0 Foundation, P1 Catalog, P2 Engine, P3 Jobs, P4 API, P5 UI, P6 Hardening | **Done** |
-| **P7 Connections** (Lakehouse-Federation style) | **Done** — 172 backend tests pass today (156 when P7 closed; 8 need Azurite). The 26 real-browser flows (Edge) were run by hand when P7 was built; CI has no browser step. CI also runs the demo path against real MySQL / SQL Server / PostgreSQL containers; partitioned reads, write-back and special-character passwords are verified only against SQLite |
+| **P7 Connections** (Lakehouse-Federation style) | **Done** — 232 backend tests today (156 when P7 closed; 8 need Azurite and skip without it). The 26 real-browser flows (Edge) were run by hand when P7 was built; CI has no browser step. CI also runs the demo path against real MySQL / SQL Server / PostgreSQL containers; partitioned reads, write-back and special-character passwords are verified only against SQLite |
 | P8 Remote client | Planned |
 | P9 Deployment | Partly done: Dockerfile, non-prod compose, prod master/worker compose files and Caddy exist (non-prod stack runs in CI; the `workers` profile and prod files are only config-validated). Backup/restore tooling, systemd unit and admin-managed libraries: planned |
 | P10 Notebooks, MERGE, extras | Planned |
 | P11 Scale-out (Postgres metastore, queues, worker VMs, object-storage tables) | Design only, not built |
-| P11a Blob workspace, YAML pipelines, run lineage | Design only, not built |
+| P11a Blob workspace, YAML pipelines, run lineage, email sign-in | **Built** in v0.2.0 (see the P11a section for the unverified parts) |
 
 ### P7 Connections — as built (copied from Databricks Lakehouse Federation, ConnectorX/Polars, dlt)
 - A **connection** is a catalog object (securable `CONNECTION`) with an owner, a comment, non-secret `options`
@@ -153,7 +153,7 @@ tests/
   read/partitioned read/write/execute against SQLite inside a job subprocess. **MySQL / SQL Server / Postgres are NOT verified against live servers** until someone runs the optional integration test with real credentials.
 - Known limits: no foreign catalogs yet (querying remote tables from the SQL editor); no lineage from connections; a malicious job on the same VM can read the encryption key.
 
-**Next up: P11a, then P8 (remote client) and the rest of P9.** Before trusting P7 on production databases, extend the CI check (which covers connect and read only)
+**Next up: P8 (remote client) and the rest of P9, then P11.** Before trusting P7 on production databases, extend the CI check (which covers connect and read only)
 to partitioned read, write-back and a special-character password against real MySQL, SQL Server and Postgres, and fix any ConnectorX URI differences it reveals.
 
 ### UI polish (done after P7)
@@ -184,7 +184,13 @@ Goal: one **master** VM (UI, API, scheduler/orchestrator, Postgres) and N **work
 - Runbook and files: `infrastructure/docs/multi-vm-setup.md`, `infrastructure/prod/multi-vm/`.
 - Unchanged limit: a job is still an OS process with the worker's file access; real isolation needs container-per-task.
 
-### P11a Blob workspace, YAML pipelines, run lineage (partly built)
+### P11a Blob workspace, YAML pipelines, run lineage, email sign-in (built, except what is listed under "Not built")
+**Built (v0.2.0):**
+- **YAML pipelines** (`jobs/pipeline.py`, `JobService.sync_yaml`): a workspace `.yaml` file is the source of truth for one job; strict schema (unknown keys are errors), sync creates or updates the job, a YAML-managed job cannot be edited by hand, `GET /jobs/{id}/yaml` exports a job. Each run stores the YAML version and, per task, the script version (content hash), the host/worker and queue.
+- **Run lineage** (Admin > Lineage, `GET /api/2.0/lineage/runs`, admin only): per run and task the node, script and YAML versions, and what was read (tables and `connection:<name>` external databases, now recorded by `lb.read_sql` / `connection().read`) and written. Limits: a task that only reads, or only writes to an external database, leaves no table lineage; "worker" is the container host name until P11 has real queues (set `LITEBRICKS_WORKER_ID` / `LITEBRICKS_QUEUE` to label it).
+- **Email sign-in, demo mode** (`LITEBRICKS_AUTH_MODE=email`, `catalog/accounts.py`): `admin@gmail.com` (configurable) is the admin; another Gmail address is asked once for a name that is saved with the email; the storage name is the lower-case underscore form (`Thanh Phat` -> `thanh_phat`: principal, `Users/thanh_phat/`, blob `workspace/Users/thanh_phat/`); names are unique and a clash tells the user to choose another; Gmail dot / `+tag` aliases are one account. **The address is not verified**, so this mode is for private demos only and is off by default (production keeps token sign-in). Real verification (Google Sign-In) is not built. New users have no privileges until an admin grants them.
+**Storage slices 1 and 2 (below) are also built.**
+
 **Built (storage slices 1 and 2):** `src/litebricks/storage.py` and `filestore.py`. `LITEBRICKS_STORAGE_URI=az://<container>[/<prefix>]` puts **managed Delta tables** (and external `az://` tables),
 **the workspace, volumes and run logs** in Azure Blob; unset keeps local disk. Scripts run from a local scratch copy of their folder, volumes are used through a local mirror
 (limit 2000 files / 2 GB; uploaded at process exit), logs are written locally and uploaded when a task attempt ends (so a running task's live log is visible only on its node; periodic upload is not built). Credentials come from `AZURE_STORAGE_*` (connection string, account name + key / SAS, or managed identity); the job runner passes the URI to task subprocesses.
@@ -192,7 +198,7 @@ Verified against **Azurite**: write, append, time travel, history, DELETE/CTAS, 
 suite (`LITEBRICKS_TEST_AZURE=all`, also added to CI). Findings: delta-rs needs the emulator flag for Azurite (a plain custom endpoint fails commits with "Invalid table version"); Azurite has no ADLS Gen2, so we use plain Blob.
 **Not verified:** a real storage account, managed identity, the docker compose Azurite service (written without Docker available), the CI Azurite steps until they have run.
 Also not verified: a Codespace (`.devcontainer/` added), real worker VMs reading each other's blob workspace.
-**Not built:** external `az://` volumes; YAML pipelines; the lineage columns and Admin tab. MinIO is not used anywhere.
+**Not built:** external `az://` volumes; Google Sign-In; per-user defaults for privileges; real worker VMs. MinIO is not used anywhere.
 The rest of this section is the design for those.
 
 **Storage.** One blob container `litebricks`. **Every environment uses Azure Blob Storage with the same URI scheme (`az://litebricks/...`)**: local, CI and the demo run the **Azurite** emulator (added to the non-prod compose),

@@ -66,7 +66,7 @@ export default function App() {
             </div>
           ))}
           <div className="sidebar-foot">
-            <div className="user"><span>{me.name}{me.is_admin && <small> · admin</small>}</span></div>
+            <div className="user"><span title={me.email ?? me.name}>{me.display_name || me.name}{me.is_admin && <small> · admin</small>}</span></div>
             <div className="theme-switch" role="group" aria-label="Theme">
               {THEMES.map((t) => (
                 <button key={t.pref} aria-pressed={pref === t.pref} title={t.label} aria-label={t.label} onClick={() => setPref(t.pref)}><Icon name={t.icon} size={16} /></button>

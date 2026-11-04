@@ -1,7 +1,7 @@
 # MASTER VM: UI + API + scheduler/orchestrator, the shared Postgres metastore and the HTTPS entry point.
 # It enqueues runs; worker VMs (../worker) pull them. See infrastructure/docs/multi-vm-setup.md.
 #
-# Requires the planned P11 code (Postgres metastore, queues, `litebricks worker`); not runnable against v0.1.0.
+# Requires the planned P11 code (Postgres metastore, queues, `litebricks worker`); not runnable against v0.2.0.
 
 name: litebricks-master
 
@@ -38,6 +38,7 @@ services:
       AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
       AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}              # only for a user-assigned managed identity
       LITEBRICKS_EXECUTION: queue        # this VM only enqueues; it does not run job tasks itself
+      LITEBRICKS_AUTH_MODE: ${LITEBRICKS_AUTH_MODE:-token}   # keep "token" in production: email sign-in is an unverified demo mode
     volumes:
       - lb_data:/data                    # secret.key, admin_token
     depends_on:

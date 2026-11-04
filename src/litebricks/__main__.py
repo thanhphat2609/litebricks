@@ -75,6 +75,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  UI/API : http://{args.host}:{args.port}   (API docs: /api/docs)")
         if args.no_auth:
             print("  auth   : DISABLED (acting as admin)")
+        elif rt.settings.auth_mode == "email":
+            print(f"  auth   : EMAIL SIGN-IN (demo, unverified: anyone typing {rt.settings.admin_email} becomes admin;"
+                  f" allowed domains: {', '.join(rt.settings.allowed_email_domains)}). Tokens also work: {rt.settings.home / ADMIN_TOKEN_FILE}")
         else:
             print(f"  auth   : bearer token; admin token is in {rt.settings.home / ADMIN_TOKEN_FILE}")
         uvicorn.run(app, host=args.host, port=args.port, log_level="info")

@@ -1,7 +1,7 @@
 # Multi-VM setup: one master, many worker VMs
 
 > **Status: design + deployment files only.** The pieces this relies on (Postgres metastore, queue table, `litebricks worker`,
-> object-storage tables) are the planned **P11** work in [PLAN.md](../../PLAN.md). v0.1.0 runs on one VM. Nothing here has been run.
+> object-storage tables) are the planned **P11** work in [PLAN.md](../../PLAN.md). v0.2.0 runs on one VM. Nothing here has been run.
 
 **Storage (PLAN.md P11a):** object storage is **Azure Blob Storage** everywhere: a real storage account here, the Azurite emulator in non-prod (same `az://` URIs and `AZURE_STORAGE_*` variables). Managed Delta tables on blob already work in the code; the prod files below use these variables but have not been run.
 

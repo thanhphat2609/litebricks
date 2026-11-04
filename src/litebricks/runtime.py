@@ -26,6 +26,8 @@ class Runtime:
         from .workspace.files import WorkspaceService
         self.workspace = WorkspaceService(settings)
         self._bootstrap()
+        from .catalog.accounts import AccountService
+        self.accounts = AccountService(self)
         # Engine / jobs services attach themselves below (imported lazily to avoid import cycles).
         from .engine.tables import TableService
         from .engine.sql import SqlService

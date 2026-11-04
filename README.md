@@ -13,8 +13,8 @@ SQL, jobs, workspace and connections services) and Postgres. **Worker VMs** run 
 with their own CPU/RAM limits, pull tasks from the master's queue, and read and write Delta tables in shared object storage.
 SQL goes through DuckDB and DataFrames through Polars.
 
-**Status:** today (v0.1.0) the whole master box runs as one process on one machine, with SQLite for the catalog and Delta tables on local disk,
-and jobs run as subprocesses on that machine. **Delta tables can already live in Azure Blob Storage** (`LITEBRICKS_STORAGE_URI=az://...`, see below); Postgres and the queues and worker VMs are the planned P11 work
+**Status:** today (v0.2.0) the whole master box runs as one process on one machine, with SQLite for the catalog, and jobs run as subprocesses on that machine.
+**Tables, the workspace, volumes and run logs can already live in Azure Blob Storage** (`LITEBRICKS_STORAGE_URI=az://...`, see below; local disk when unset); Postgres and the queues and worker VMs are the planned P11 work
 ([PLAN.md](PLAN.md)); the Docker files for them are in [infrastructure/](infrastructure/README.md) but need that code before they run
 (setup: [multi-vm-setup.md](infrastructure/docs/multi-vm-setup.md)).
 
@@ -72,17 +72,26 @@ Without it, all of that stays on local disk under `<home>` (the default, and wha
 Tested against Azurite: the whole backend suite passes with everything on blob (`LITEBRICKS_TEST_AZURE=all pytest`). **Not tested on a real Azure account or with a managed identity.**
 A node keeps only scratch copies: a task's script folder is copied to `<home>/scratch` while it runs, a volume is mirrored into `<home>/cache` when read or written (limit 2000 files / 2 GB per volume;
 writes are uploaded when the script exits), and a run log is uploaded when a task attempt ends (so the live tail of a running task is only visible on the node running it). External volumes must be local paths.
-YAML pipelines and the Admin lineage view are the next P11a steps ([PLAN.md](PLAN.md)).
+YAML pipelines and the Admin lineage view are built (see below and [PLAN.md](PLAN.md)).
 
 The demo (MySQL, PostgreSQL and SQL Server sources, bronze/silver/gold ETL) is step by step in [docs/DEMO.md](docs/DEMO.md); the databases and scripts are in [infrastructure/non-prod/example-sources](infrastructure/non-prod/example-sources).
 
-Sign in with the admin token in `lb_data/admin_token` (or `litebricks token --user admin`).
+### Sign in
+
+- **Demo (Docker non-prod, Codespaces):** email sign-in, enabled by `LITEBRICKS_AUTH_MODE=email` in `infrastructure/non-prod/.env`. `admin@gmail.com` opens the Admin pages. Any other Gmail address is asked
+  "What should we call you?" once; the name is saved with the email, so the next sign-in with that email is recognised. The name becomes the storage name in lower case with underscores
+  (`Thanh Phat` -> `thanh_phat`, files under `Users/thanh_phat/`, in blob `workspace/Users/thanh_phat/`). Names are unique: if another email already has that name (`thanh phat` counts as the same) the user is
+  told to choose another. Gmail dots and `+tags` are ignored (`t.hanh+x@gmail.com` is `thanh@gmail.com`). New users start with **no privileges**; the admin grants access (SQL `GRANT`, or the Admin page).
+  **This mode does not verify that the person owns the address**, so anyone who types the admin address becomes admin: use it only on a private demo. Real verification (Google Sign-In) is not built.
+  Settings: `LITEBRICKS_AUTH_MODE`, `LITEBRICKS_ADMIN_EMAIL`, `LITEBRICKS_ALLOWED_EMAIL_DOMAINS`.
+- **Everywhere else (default, and production):** personal access tokens. The admin token is in `lb_data/admin_token` (or `litebricks token --user admin`); the sign-in page has "Use an access token instead".
+
 For local-only use without login: `litebricks serve --no-auth` (refused on non-loopback hosts).
 Data lives in `./lb_data` (override with `--home` or `$LITEBRICKS_HOME`). Node is only needed to build the UI.
 
 ## Write a job
 
-Create `Users/<you>/etl/orders.py` in the Workspace, then **Create job** (or `POST /api/2.1/jobs`):
+Create `Users/<you>/etl/orders.py` in the Workspace, then **Create job** (or `POST /api/2.1/jobs`), or define the job as a YAML file (below):
 
 ```python
 import litebricks as lb
@@ -91,6 +100,27 @@ day = lb.param("day", "2024-01-01")
 df = lb.sql(f"SELECT * FROM main.default.orders WHERE order_date = '{day}'")   # DuckDB -> Polars
 lb.write_table(df, "main.default.orders_daily", mode="overwrite")               # Delta, lineage recorded
 ```
+
+## Pipelines as YAML
+
+A pipeline is a YAML file in the workspace (for example `Users/<you>/jobs/daily.yaml`) and the file is the source of truth for its job:
+
+```yaml
+name: daily_orders
+schedule: {cron: "0 2 * * *", timezone: UTC, paused: true}
+tasks:
+  - key: load
+    file: Users/<you>/etl/orders.py
+  - key: report
+    file: Users/<you>/etl/report.py
+    depends_on: [load]
+    retries: 1
+```
+
+In the Workspace press **Validate**, then **Sync as job** (API: `POST /api/2.1/jobs/yaml/validate` and `/yaml/sync`). Unknown keys are errors, one YAML file maps to one job, syncing again updates that job,
+and a YAML-managed job cannot be edited by hand (edit the file; delete the job to manage it manually). `GET /api/2.1/jobs/{id}/yaml` exports an existing job as YAML. Every run records the YAML
+version and the script version (content hash) it used. **Admin > Lineage** shows, per run, the node that ran each task, those versions, and the tables and external databases each task read and wrote.
+A task that only reads (or only writes to an external database) leaves no table lineage.
 
 ## Connect to other databases
 
@@ -122,12 +152,13 @@ and are redacted from query history. Using a connection needs `USE CONNECTION`; 
 | Tables, workspace, volumes and run logs on Azure Blob (Azurite) | yes: whole suite passes with `LITEBRICKS_TEST_AZURE=all`; a real storage account, a managed identity and a Codespace are **not yet tested** |
 | Docker image (`infrastructure/docker`) and non-prod compose | image built and started with the seed in CI; compose scaling/`workers` profile **not run on a Docker machine**; prod multi-VM files **not run** |
 | Running scripts from a laptop (remote client, P8), notebooks and `MERGE` (P10) | not yet |
-| Postgres metastore, queues and worker VMs (P11); per-user blob workspace layout, YAML pipelines and the Admin run-lineage view (P11a) | not yet: designed in [PLAN.md](PLAN.md) section 8 |
+| Postgres metastore, queues and worker VMs (P11); Google Sign-In (email sign-in is an unverified demo mode) | not yet: designed in [PLAN.md](PLAN.md) section 8 |
+| YAML pipelines (validate, sync, export), Admin > Lineage, email sign-in with unique `thanh_phat`-style storage names | yes: 60 tests (also on blob); the UI was checked by hand in Edge with 18 scripted browser checks against Azurite (not part of CI) |
 
 ## Tests
 
 ```powershell
-.venv\Scripts\python -m pytest -o addopts="" --basetemp=C:\lbtmp   # backend (172 tests; 8 need Azurite and skip without it, set LITEBRICKS_TEST_AZURE=1; =all runs everything on blob); short basetemp avoids Windows MAX_PATH errors
+.venv\Scripts\python -m pytest -o addopts="" --basetemp=C:\lbtmp   # backend (232 tests; 8 need Azurite and skip without it, set LITEBRICKS_TEST_AZURE=1; =all runs everything on blob); short basetemp avoids Windows MAX_PATH errors
 cd frontend; npm run typecheck
 ```
 

@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -35,6 +36,8 @@ from ..catalog.models import Principal
 from ..catalog.store import utcnow
 from ..config import is_within
 from ..errors import BadRequest, Conflict, NotFound, PermissionDenied
+from .pipeline import dump_pipeline, parse_pipeline
+from .pipeline import sha as pipeline_sha
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
@@ -109,6 +112,12 @@ class JobService:
         self.store = rt.store
         self.settings = rt.settings
         self.store.register_ddl(DDL)
+        self.store.ensure_columns("jobs", {"yaml_path": "TEXT", "yaml_sha": "TEXT"})
+        self.store.ensure_columns("job_runs", {"yaml_path": "TEXT", "yaml_sha": "TEXT"})
+        self.store.ensure_columns("task_runs", {"script_path": "TEXT", "script_sha": "TEXT", "host": "TEXT",
+                                                "worker": "TEXT", "queue": "TEXT"})
+        self.store.register_ddl("CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_yaml ON jobs(yaml_path)"
+                                " WHERE yaml_path IS NOT NULL;")
         self._pool = ThreadPoolExecutor(max_workers=max(1, self.settings.max_parallel_runs),
                                         thread_name_prefix="lb-run")
         self._cancel: dict[str, threading.Event] = {}
@@ -240,7 +249,8 @@ class JobService:
     # ================================================================== job CRUD
     def create_job(self, p: Principal, name: str, tasks: list[dict], description: str | None = None,
                    cron: str | None = None, timezone_name: str = "UTC", schedule_paused: bool = False,
-                   max_concurrent_runs: int = 1, timeout_seconds: int | None = None) -> dict:
+                   max_concurrent_runs: int = 1, timeout_seconds: int | None = None,
+                   yaml_path: str | None = None, yaml_sha: str | None = None) -> dict:
         name = (name or "").strip()
         if not name or len(name) > 200:
             raise BadRequest("Job name is required (max 200 chars)")
@@ -252,9 +262,10 @@ class JobService:
         jid, now = uuid.uuid4().hex[:12], utcnow()
         with self.store.tx() as c:
             c.execute("INSERT INTO jobs(id, name, description, owner, cron, timezone, schedule_paused,"
-                      " max_concurrent_runs, timeout_seconds, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                      " max_concurrent_runs, timeout_seconds, created_at, updated_at, yaml_path, yaml_sha)"
+                      " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (jid, name, description, p.name, cron, timezone_name, int(schedule_paused),
-                       int(max_concurrent_runs), timeout_seconds, now, now))
+                       int(max_concurrent_runs), timeout_seconds, now, now, yaml_path, yaml_sha))
             self._insert_tasks(c, jid, norm)
         self.store.audit(p.name, "CREATE_JOB", jid, detail={"name": name})
         return self._job(jid)
@@ -277,6 +288,7 @@ class JobService:
                          if row["cron"] else None),
             "max_concurrent_runs": row["max_concurrent_runs"], "timeout_seconds": row["timeout_seconds"],
             "created_at": row["created_at"], "updated_at": row["updated_at"],
+            "yaml_path": row["yaml_path"], "yaml_sha": row["yaml_sha"],
             "tasks": [{"task_key": t["task_key"], "file_path": t["file_path"],
                        "parameters": _loads(t["parameters"], {}), "depends_on": _loads(t["depends_on"], []),
                        "max_retries": t["max_retries"], "retry_delay_seconds": t["retry_delay_seconds"],
@@ -307,6 +319,10 @@ class JobService:
 
     def update_job(self, p: Principal, jid: str, **fields) -> dict:
         job = self._manageable(p, jid)
+        yaml_meta = fields.pop("_yaml", None)       # (path, sha) when called by sync_yaml
+        if job["yaml_path"] and yaml_meta is None:
+            raise Conflict(f"This job is defined by the YAML file '{job['yaml_path']}'. Edit that file and sync it "
+                           "(the YAML is the source of truth); delete the job to manage it by hand instead")
         name = fields.get("name", job["name"])
         sched = job["schedule"] or {}
         cron = fields["cron"] if "cron" in fields else sched.get("cron")
@@ -328,8 +344,37 @@ class JobService:
             if tasks is not None:
                 c.execute("DELETE FROM job_tasks WHERE job_id=?", (jid,))
                 self._insert_tasks(c, jid, tasks)
+            if yaml_meta:
+                c.execute("UPDATE jobs SET yaml_path=?, yaml_sha=? WHERE id=?", (*yaml_meta, jid))
         self.store.audit(p.name, "UPDATE_JOB", jid)
         return self._job(jid)
+
+    # ================================================================== YAML pipelines
+    def validate_yaml(self, text: str) -> dict:
+        """Parse a pipeline YAML (no side effects). Returns the normalised definition or raises BadRequest."""
+        return parse_pipeline(text)
+
+    def sync_yaml(self, p: Principal, path: str) -> dict:
+        """Create or update the job defined by the YAML file at ``path`` (one job per YAML file)."""
+        if not path or not path.lower().endswith((".yaml", ".yml")):
+            raise BadRequest("A pipeline file must end in .yaml or .yml")
+        f = self.rt.workspace.read(p, path)             # also checks that the caller may read this path
+        spec = parse_pipeline(f["content"])
+        rel, version = f["path"], pipeline_sha(f["content"])
+        row = self.store.query_one("SELECT id FROM jobs WHERE yaml_path=?", (rel,))
+        fields = {k: v for k, v in spec.items()}
+        if row:
+            job = self.update_job(p, row["id"], _yaml=(rel, version), **fields)
+            created = False
+        else:
+            tasks = fields.pop("tasks")
+            job = self.create_job(p, fields.pop("name"), tasks, yaml_path=rel, yaml_sha=version, **fields)
+            created = True
+        self.store.audit(p.name, "SYNC_YAML", job["id"], detail={"path": rel, "sha": version, "created": created})
+        return {"created": created, "job": job}
+
+    def export_yaml(self, p: Principal, jid: str) -> str:
+        return dump_pipeline(self._manageable(p, jid))
 
     def delete_job(self, p: Principal, jid: str) -> None:
         self._manageable(p, jid)
@@ -361,8 +406,9 @@ class JobService:
         try:
             with self.store.tx() as c:
                 c.execute("INSERT INTO job_runs(id, job_id, status, trigger, run_as, parameters, scheduled_for,"
-                          " created_at) VALUES (?,?,?,?,?,?,?,?)",
-                          (rid, jid, "PENDING", trigger, job["owner"], json.dumps(parameters or {}), scheduled_for, now))
+                          " created_at, yaml_path, yaml_sha) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                          (rid, jid, "PENDING", trigger, job["owner"], json.dumps(parameters or {}), scheduled_for, now,
+                           job["yaml_path"], job["yaml_sha"]))
                 c.executemany("INSERT INTO task_runs(run_id, task_key, status) VALUES (?,?,'PENDING')",
                               [(rid, t["task_key"]) for t in job["tasks"]])
         except Exception as e:
@@ -387,7 +433,8 @@ class JobService:
         d = dict(row)
         d["parameters"] = _loads(d["parameters"], {})
         d["tasks"] = sorted(({k: t[k] for k in ("task_key", "status", "attempt", "started_at", "ended_at",
-                                                 "exit_code", "message")} for t in tasks),
+                                                 "exit_code", "message", "script_path", "script_sha", "host",
+                                                 "worker", "queue")} for t in tasks),
                             key=lambda t: order.get(t["task_key"], 0))
         return d
 
@@ -546,6 +593,7 @@ class JobService:
         """Run one attempt. On blob storage the script's folder is first copied to local scratch, and the log is uploaded after."""
         st = self.settings.storage
         scratch = None
+        self._record_task_origin(run["id"], task)
         try:
             script = self.settings.workspace_dir / task["file_path"]
             if st.remote:
@@ -564,6 +612,42 @@ class JobService:
                 shutil.rmtree(scratch, ignore_errors=True)
             if st.remote and log_path.is_file():
                 st.fs("runs").write_bytes(f"{run['id']}/{task['task_key']}.log", log_path.read_bytes())
+
+    def _record_task_origin(self, rid: str, task: dict) -> None:
+        """Remember which node ran the task and exactly which script content it ran (for the Admin lineage view)."""
+        host = socket.gethostname()
+        try:
+            sha_ = pipeline_sha(self.rt.workspace.fs.read_bytes(task["file_path"].replace("\\", "/").lstrip("/")))
+        except Exception:  # noqa: BLE001 - the later file check reports a missing script properly
+            sha_ = None
+        self._set_task(rid, task["task_key"], script_path=task["file_path"], script_sha=sha_, host=host,
+                       worker=os.environ.get("LITEBRICKS_WORKER_ID") or host,
+                       queue=os.environ.get("LITEBRICKS_QUEUE") or "default")
+
+    # ================================================================== lineage per run (Admin)
+    def run_lineage(self, p: Principal, limit: int = 50, job_id: str | None = None) -> list[dict]:
+        """Recent runs with, per task: node, script version, and the tables / connections it read and wrote."""
+        if not p.is_admin:
+            raise PermissionDenied("Only admins can view run lineage")
+        limit = max(1, min(int(limit), 500))
+        if job_id:
+            ids = [r["id"] for r in self.store.query(
+                "SELECT id FROM job_runs WHERE job_id=? ORDER BY created_at DESC LIMIT ?", (job_id, limit))]
+        else:
+            ids = [r["id"] for r in self.store.query("SELECT id FROM job_runs ORDER BY created_at DESC LIMIT ?", (limit,))]
+        out = []
+        for rid in ids:
+            run = self._run(rid)
+            for t in run["tasks"]:
+                t["reads"] = [r["source"] for r in self.store.query(
+                    "SELECT DISTINCT source FROM lineage WHERE run_id=? AND task_key=? AND source != '' ORDER BY source",
+                    (rid, t["task_key"]))]
+                t["writes"] = [r["target"] for r in self.store.query(
+                    "SELECT DISTINCT target FROM lineage WHERE run_id=? AND task_key=? ORDER BY target",
+                    (rid, t["task_key"]))]
+            run.pop("parameters", None)
+            out.append(run)
+        return out
 
     def _spawn_local(self, run: dict, job: dict, task: dict, attempt: int, log_path: Path,
                      timeout: int | None, ev: threading.Event, script: Path) -> tuple[str, int | None, str | None]:

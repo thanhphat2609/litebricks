@@ -198,6 +198,7 @@ export function JobDetailPage({ me }: { me: Me }) {
   const [edit, setEdit] = useState(false)
   const [del, setDel] = useState(false)
   const [params, setParams] = useState<string | null>(null)
+  const [yamlText, setYamlText] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const active = (runs.data?.runs ?? []).some((r) => ACTIVE.includes(r.status))
   useEffect(() => {
@@ -221,13 +222,16 @@ export function JobDetailPage({ me }: { me: Me }) {
           <button className="primary" onClick={() => run({})}><Icon name="play" size={13} /> Run now</button>
           <button onClick={() => setParams('{}')}>Run with parameters…</button>
           {j?.schedule && <button onClick={togglePause}>{j.schedule.paused ? 'Resume schedule' : 'Pause schedule'}</button>}
-          <button onClick={() => setEdit(true)}>Edit</button>
+          {j?.yaml_path ? <button disabled title={`Defined by ${j.yaml_path}: edit that file in the Workspace and sync it`}>Edit (YAML)</button>
+            : <><button onClick={() => setEdit(true)}>Edit</button>
+              <button onClick={async () => { try { setYamlText((await api.get<{ content: string }>(`/api/2.1/jobs/${id}/yaml`)).content) } catch (e) { setErr(errMsg(e)) } }}>Export YAML</button></>}
           <button className="danger" onClick={() => setDel(true)}>Delete</button>
         </div></header>
       <ErrorBox error={job.error ?? err} />
       {j && <>
         <KeyValues items={[['Owner', j.owner], ['Schedule', j.schedule ? <><code>{j.schedule.cron}</code> ({j.schedule.timezone}){j.schedule.paused ? ' — paused' : ''}</> : 'manual only'],
-          ['Max concurrent runs', j.max_concurrent_runs], ['Created', fmtTime(j.created_at)]]} />
+          ['Max concurrent runs', j.max_concurrent_runs], ['Created', fmtTime(j.created_at)],
+          ['Defined by', j.yaml_path ? <><Link to={`/workspace`}><code>{j.yaml_path}</code></Link> <small>version {j.yaml_sha}</small></> : 'the UI (Export YAML to move it into a file)']]} />
         <h3>Tasks</h3>
         <table className="plain"><thead><tr><th>Key</th><th>File</th><th>Depends on</th><th>Retries</th><th>Timeout</th></tr></thead><tbody>
           {j.tasks.map((t) => <tr key={t.task_key}><td>{t.task_key}</td><td><code>{t.file_path}</code></td><td>{t.depends_on.join(', ') || '—'}</td><td>{t.max_retries}</td><td>{t.timeout_seconds ? `${t.timeout_seconds}s` : '—'}</td></tr>)}
@@ -241,6 +245,13 @@ export function JobDetailPage({ me }: { me: Me }) {
         {runs.data && !runs.data.runs.length && <tr><td colSpan={5} className="muted">No runs yet.</td></tr>}
       </tbody></table>
       {edit && j && <JobEditor me={me} job={j} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); job.reload() }} />}
+      {yamlText !== null && (
+        <Modal wide title="Pipeline YAML" onClose={() => setYamlText(null)}>
+          <p className="hint">Save this as <code>jobs/{j?.name}.yaml</code> in the Workspace and press "Sync as job" to manage the job from the file. Delete this job first.</p>
+          <pre className="code">{yamlText}</pre>
+          <div className="row end"><button onClick={() => navigator.clipboard?.writeText(yamlText)}>Copy</button><button className="primary" onClick={() => setYamlText(null)}>Close</button></div>
+        </Modal>
+      )}
       {del && <Confirm danger title="Delete job" message={`Delete job "${j?.name}" and its run history?`} onYes={remove} onNo={() => setDel(false)} />}
       {params !== null && (
         <Modal title="Run with parameters" onClose={() => setParams(null)}>

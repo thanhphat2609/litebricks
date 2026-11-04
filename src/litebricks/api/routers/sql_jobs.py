@@ -83,6 +83,38 @@ class RunNow(BaseModel):
     parameters: dict = {}
 
 
+class YamlText(BaseModel):
+    content: str
+
+
+class YamlPath(BaseModel):
+    path: str
+
+
+@router.post("/api/2.1/jobs/yaml/validate")
+def validate_yaml(body: YamlText, p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
+    """Check a pipeline YAML without saving anything; returns the normalised definition or a 400 with the reason."""
+    return rt.jobs.validate_yaml(body.content)
+
+
+@router.post("/api/2.1/jobs/yaml/sync")
+def sync_yaml(body: YamlPath, p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
+    """Create or update the job defined by a YAML file in the workspace."""
+    return rt.jobs.sync_yaml(p, body.path)
+
+
+@router.get("/api/2.1/jobs/{job_id}/yaml")
+def export_yaml(job_id: str, p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
+    return {"content": rt.jobs.export_yaml(p, job_id)}
+
+
+@router.get("/api/2.0/lineage/runs")
+def run_lineage(job_id: str | None = None, limit: int = Query(50, ge=1, le=500),
+                p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
+    """Admin: recent runs with the node, script version, YAML version, and tables / connections read and written per task."""
+    return {"runs": rt.jobs.run_lineage(p, limit, job_id)}
+
+
 @router.get("/api/2.1/jobs")
 def list_jobs(p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
     return {"jobs": rt.jobs.list_jobs(p)}
@@ -290,9 +322,29 @@ def health():
     return {"status": "ok", "version": __version__}
 
 
+class EmailLogin(BaseModel):
+    email: str
+    name: str | None = None
+
+
+@router.get("/api/2.0/auth/config")
+def auth_config(rt: Runtime = Depends(get_rt)):
+    """Tells the login page which form to show. Never reveals the admin address."""
+    return {"mode": rt.settings.auth_mode}
+
+
+@router.post("/api/2.0/auth/email")
+def email_login(body: EmailLogin, request: Request, rt: Runtime = Depends(get_rt)):
+    """Demo email sign-in (LITEBRICKS_AUTH_MODE=email). Unverified: see catalog/accounts.py before enabling it anywhere public."""
+    rt.accounts.throttle(request.client.host if request.client else "unknown")
+    return rt.accounts.login(body.email, body.name)
+
+
 @router.get("/api/2.0/me")
 def me(p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
-    return {"name": p.name, "is_admin": p.is_admin, "groups": sorted(p.groups), "home": rt.workspace.ensure_home(p)}
+    prof = rt.accounts.profile(p.name) or {}
+    return {"name": p.name, "is_admin": p.is_admin, "groups": sorted(p.groups), "home": rt.workspace.ensure_home(p),
+            "display_name": prof.get("display_name") or p.name, "email": prof.get("email")}
 
 
 @router.get("/api/2.0/principals")

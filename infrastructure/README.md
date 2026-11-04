@@ -78,7 +78,7 @@ docker compose -f docker-compose.yml -f docker-compose.queues.generated.yml --pr
 ```
 (Do not combine it with the built-in `worker-default` / `worker-heavy` services: both would start workers on the same queues.)
 
-**The workers need the planned `litebricks worker` command (PLAN.md P11). Until it exists, `workers` containers exit immediately on v0.1.0.**
+**The workers need the planned `litebricks worker` command (PLAN.md P11). Until it exists, `workers` containers exit immediately on v0.2.0.**
 
 ## Caveats
 

@@ -1,0 +1,24 @@
+name: lakehouse_demo
+description: Bronze -> silver -> gold from MySQL, PostgreSQL and SQL Server
+tasks:
+  - key: bronze_orders
+    file: etl/bronze_orders_mysql.py
+  - key: bronze_customers
+    file: etl/bronze_customers_postgres.py
+  - key: bronze_products
+    file: etl/bronze_products_sqlserver.py
+  - key: silver_orders
+    file: etl/silver_orders.py
+    depends_on: [bronze_orders]
+  - key: silver_customers
+    file: etl/silver_customers.py
+    depends_on: [bronze_customers]
+  - key: silver_products
+    file: etl/silver_products.py
+    depends_on: [bronze_products]
+  - key: gold_daily_sales
+    file: etl/gold_daily_sales.py
+    depends_on: [silver_orders, silver_products]
+  - key: gold_revenue_by_country
+    file: etl/gold_revenue_by_country.py
+    depends_on: [silver_orders, silver_customers, silver_products]

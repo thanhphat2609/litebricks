@@ -21,11 +21,11 @@ joins verified). CI runs the whole path (Part B steps 1 to 8) against real MySQL
 | 1 | Prerequisites | Docker Desktop running with at least 6 GB RAM (SQL Server alone needs 2 GB); ports 8000 free | `docker version` prints client and server |
 | 2 | Start LiteBricks **first** | `cd infrastructure\non-prod; copy .env.example .env; docker compose up -d --build` | first build takes several minutes; it starts LiteBricks and Azurite (the Azure Blob emulator that holds the Delta tables) and creates the shared network `litebricks-net` |
 | 3 | Wait for healthy | `docker compose ps` | `litebricks` is `healthy` |
-| 4 | Get the sign-in token | `docker compose exec litebricks cat /data/admin_token` | a string starting `lbt_`; copy it |
+| 4 | Know how to sign in | nothing to run: the demo uses email sign-in (`LITEBRICKS_AUTH_MODE=email` in `non-prod\.env`). Fallback token: `docker compose exec litebricks cat /data/admin_token` | `admin@gmail.com` opens the Admin pages; any other Gmail address is asked for a name once |
 | 5 | Start the three source databases | `cd example-sources; copy .env.example .env; docker compose up -d` | the first start downloads about 2 GB of images |
 | 6 | Wait for the data to load | `docker compose ps -a` (repeat) | `mysql`, `postgres`, `sqlserver` are `healthy` and `sqlserver-init` is `Exited (0)` |
 | 7 | Check the source data | commands below | 5000, 400 and 40 |
-| 8 | Open the app | http://127.0.0.1:8000, paste the token | the app opens, Catalog shows only `main` > `default` |
+| 8 | Open the app | http://127.0.0.1:8000, sign in with `admin@gmail.com` | the app opens with an **Admin** entry in the sidebar; Catalog shows only `main` > `default` |
 
 Step 7 (from `infrastructure\non-prod\example-sources`):
 
@@ -281,25 +281,45 @@ lb.write_table(df, "main.gold.revenue_by_country", mode="overwrite")
 
 ### 6. Create the job and run it
 
-**Jobs & Pipelines > Create job**, name `lakehouse_demo`, and add these eight tasks (task key, file, depends on):
+The pipeline is a YAML file in the workspace: the file is the source of truth for the job. In **Workspace** create the file `jobs/lakehouse_demo.yaml`, paste this, press **Validate**
+(it says *YAML is valid*) and then **Sync as job**:
 
-| Task key | File | Depends on |
-|---|---|---|
-| `bronze_orders` | `etl/bronze_orders_mysql.py` | |
-| `bronze_customers` | `etl/bronze_customers_postgres.py` | |
-| `bronze_products` | `etl/bronze_products_sqlserver.py` | |
-| `silver_orders` | `etl/silver_orders.py` | `bronze_orders` |
-| `silver_customers` | `etl/silver_customers.py` | `bronze_customers` |
-| `silver_products` | `etl/silver_products.py` | `bronze_products` |
-| `gold_daily_sales` | `etl/gold_daily_sales.py` | `silver_orders`, `silver_products` |
-| `gold_revenue_by_country` | `etl/gold_revenue_by_country.py` | `silver_orders`, `silver_customers`, `silver_products` |
+```yaml
+name: lakehouse_demo
+description: Bronze -> silver -> gold from MySQL, PostgreSQL and SQL Server
+tasks:
+  - key: bronze_orders
+    file: etl/bronze_orders_mysql.py
+  - key: bronze_customers
+    file: etl/bronze_customers_postgres.py
+  - key: bronze_products
+    file: etl/bronze_products_sqlserver.py
+  - key: silver_orders
+    file: etl/silver_orders.py
+    depends_on: [bronze_orders]
+  - key: silver_customers
+    file: etl/silver_customers.py
+    depends_on: [bronze_customers]
+  - key: silver_products
+    file: etl/silver_products.py
+    depends_on: [bronze_products]
+  - key: gold_daily_sales
+    file: etl/gold_daily_sales.py
+    depends_on: [silver_orders, silver_products]
+  - key: gold_revenue_by_country
+    file: etl/gold_revenue_by_country.py
+    depends_on: [silver_orders, silver_customers, silver_products]
+```
 
-Shortcut instead of clicking eight tasks (from the repo root, `$T` = the admin token):
+Press **open job** (or go to **Jobs & Pipelines**): the job says *Defined by `jobs/lakehouse_demo.yaml`* and its **Edit** button is disabled, because the file is edited instead
+(change the file, press **Sync as job** again, the same job is updated). A typo such as `depend_on` is rejected with a clear message instead of being ignored.
+Shortcut instead of typing it (from the repo root, `$T` = an admin token; `litebricks token --user admin` or `/data/admin_token` in the container):
 
 ```powershell
 $T = "lbt_..."
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/2.1/jobs -Headers @{Authorization = "Bearer $T"} -ContentType "application/json" -InFile infrastructure\non-prod\example-sources\etl\job.json
 ```
+(That creates the same job by hand, without a YAML file; `verify.py` uses the YAML.)
 
 Press **Run now** and open the run. The three bronze tasks run at the same time, then silver, then gold. Click a task to show its log, for example
 `bronze orders: 5000 rows`, `silver customers: 300 rows; 17 without e-mail`.
@@ -328,8 +348,11 @@ SELECT count(*) FROM main.gold.daily_sales VERSION AS OF 0;
 
 ### 8. Lineage
 
-**Catalog Explorer** > `main` > `gold` > `revenue_by_country` > **Lineage**: gold comes from the three silver tables and each silver from its bronze table.
-Lineage is recorded automatically from what the scripts read and write. It starts at the bronze tables, because a read from an external database is not a catalog table.
+**Catalog Explorer** > `main` > `gold` > `revenue_by_country` > **Lineage**: gold comes from the three silver tables and each silver from its bronze table, and each bronze table
+from its source database (`connection:shop_mysql`, `connection:crm_postgres`, `connection:erp_sqlserver`). Lineage is recorded automatically from what the scripts read and write.
+
+Then **Admin > Lineage** (admin only) answers *how was this pipeline run*: for each run, the YAML version and script versions it used, the node (worker) that ran each task, what each task read
+(source databases show as *external database*) and wrote, and a link to its log. With one container the node is the container's host name.
 
 ## Part C. Optional extras (not part of the CI check, rehearse first)
 
