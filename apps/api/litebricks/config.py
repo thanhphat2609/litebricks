@@ -26,6 +26,7 @@ ENV_DUCKDB_THREADS = "LITEBRICKS_DUCKDB_THREADS"
 ENV_PARALLEL_TASKS = "LITEBRICKS_MAX_PARALLEL_TASKS"
 ENV_NOTEBOOKS = "LITEBRICKS_MAX_NOTEBOOKS"
 ENV_NOTEBOOK_IDLE = "LITEBRICKS_NOTEBOOK_IDLE_MINUTES"
+ENV_COMPACT = "LITEBRICKS_COMPACT_FILES"
 ENV_LEASE_SECONDS = "LITEBRICKS_LEASE_SECONDS"
 ENV_SANDBOX = "LITEBRICKS_SANDBOX"
 _QUEUE_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
@@ -58,6 +59,7 @@ class Settings:
     duckdb_threads: int = 4
     duckdb_memory_limit: str = "2GB"
     max_result_rows: int = 10_000
+    compact_files: int = 50  # join small files after a write that leaves this many too many; 0 = never
     execution: str = "local"  # "local": the server also runs tasks; "queue": only `litebricks worker` processes do
     queues: tuple = ("etl", "heavy")  # the first one is the default
     max_parallel_tasks: int = 4  # tasks at the same time in the server's own worker
@@ -137,6 +139,7 @@ def _engine_settings(overrides: dict) -> None:
         "execution": (env.get(ENV_EXECUTION) or "").strip().lower() or None,
         "queues": tuple(dict.fromkeys(q.strip() for q in (env.get(ENV_QUEUES) or "").split(",") if q.strip())) or None,
         "duckdb_memory_limit": (env.get(ENV_DUCKDB_MEMORY) or "").strip() or None,
+        "compact_files": _number(ENV_COMPACT, int, 0),
         "duckdb_threads": _number(ENV_DUCKDB_THREADS, int, 1),
         "max_parallel_tasks": _number(ENV_PARALLEL_TASKS, int, 1),
         "max_notebooks": _number(ENV_NOTEBOOKS, int, 1),

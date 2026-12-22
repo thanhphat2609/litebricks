@@ -10,7 +10,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `apps/web/` | the web app (React, TypeScript, Vite) in `src/`, browser tests in `e2e/` |
 | `docs/` | these pages; `docs/images/` comes from `make screenshots` |
 | `infrastructure/` | Docker image, non-prod and prod files, sizing scripts |
-| `scripts/` | `check_structure.py` (CI), `clean.ps1` (Windows clean-up) |
+| `scripts/` | `check_structure.py` (CI), `benchmark.py` (speed and memory), `clean.ps1` (Windows clean-up) |
 | `.github/workflows/` | `ci.yml` for every pull request, `azure-storage.yml` by hand |
 | `.devcontainer/` | the Codespace |
 
@@ -46,7 +46,8 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `api/routers/notebooks.py` | Notebooks: open, save, run cells, stop, restart. The page asks for `state` while something runs |
 | `api/routers/sql.py` | SQL statements and the query history |
 | `api/routers/system.py` | Health, the audit log, and what this server runs on |
-| `api/routers/uc.py` | Unity-Catalog-style endpoints: catalogs, schemas, tables, volumes, permissions, lineage |
+| `api/routers/tables.py` | Tables and views: list, look at, compact, drop, history and lineage |
+| `api/routers/uc.py` | Unity-Catalog-style endpoints: catalogs, schemas, volumes and permissions |
 | `api/routers/users.py` | Sign-in, users, groups and access tokens |
 | `api/routers/workspace.py` | Workspace files: list, read, write, move and delete |
 
@@ -80,7 +81,9 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | File | What it does |
 |---|---|
 | `engine/arrow.py` | Data types: brings Polars, Arrow and pandas data to the types that Delta can store |
+| `engine/compaction.py` | Joins small files: `OPTIMIZE`, and by itself after a write that leaves too many; `VACUUM` |
 | `engine/merge.py` | `MERGE INTO`: DuckDB computes the source, delta-rs applies it in one commit |
+| `engine/stream.py` | A query result on its way into a table, batch by batch |
 | `engine/tables.py` | Table data access: Polars / Arrow <-> Delta, with catalog permission checks and registration |
 | `engine/volume_copy.py` | `COPY ... TO` a volume |
 
@@ -105,6 +108,8 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `jobs/checks.py` | Checks a job before it is saved: files, task graph, parameters and schedule |
 | `jobs/definitions.py` | Create, change, list and delete jobs |
 | `jobs/leases.py` | The worker's side of the queue: claim a task, keep it, report the result; and take back tasks of lost workers |
+| `jobs/load.py` | How busy the queues are, and which tasks used the most memory (for the Compute page) |
+| `jobs/memory.py` | The memory of a process and of the machine, from `/proc` |
 | `jobs/pipeline.py` | Pipeline definitions as YAML files in the workspace (the source of truth for a job) |
 | `jobs/process.py` | Starting and stopping the OS processes that run user code (job tasks and open notebooks) |
 | `jobs/queue.py` | The task queue: every run's state lives in the metastore, so any process can move it forward |
@@ -182,7 +187,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 |---|---|
 | `pages/Admin.tsx` | Users, audit log and run lineage |
 | `pages/Catalog.tsx` | The catalog tree and the chosen object |
-| `pages/Compute.tsx` | Engines, queues and workers |
+| `pages/Compute.tsx` | Queues, memory, workers and engines |
 | `pages/Connections.tsx` | The list of connections |
 | `pages/History.tsx` | Earlier SQL statements |
 | `pages/Home.tsx` | The first page: start something, or go on with what you did last |
@@ -196,11 +201,21 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 |---|---|
 | `pages/catalog/CatalogView.tsx` | One catalog |
 | `pages/catalog/CreateDialog.tsx` | Create a catalog, schema or volume |
+| `pages/catalog/Files.tsx` | How many files a table has, and the button that joins small ones |
 | `pages/catalog/Lineage.tsx` | The lineage graph of a table |
 | `pages/catalog/SchemaView.tsx` | One schema: its tables and volumes |
 | `pages/catalog/TableTabs.tsx` | Columns, sample data and history of a table |
 | `pages/catalog/TableView.tsx` | One table or view |
 | `pages/catalog/VolumeView.tsx` | One volume: list, upload, download, delete files |
+
+### Compute page
+
+| File | What it does |
+|---|---|
+| `pages/compute/Engines.tsx` | DuckDB, Polars and delta-rs: versions and limits |
+| `pages/compute/Memory.tsx` | Memory of the machine, and the tasks that used the most |
+| `pages/compute/Queues.tsx` | Slots, waiting tasks and waiting time per queue |
+| `pages/compute/Workers.tsx` | The running workers |
 
 ### Connection pages
 

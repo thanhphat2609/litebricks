@@ -26,7 +26,7 @@ from sqlglot.errors import SqlglotError
 from ...catalog.models import Principal
 from ...catalog.store import utcnow
 from ...config import norm_ident
-from ...errors import BadRequest, LiteBricksError, PermissionDenied, UnsupportedSql
+from ...errors import BadRequest, LiteBricksError, PermissionDenied, UnsupportedSql, sql_error
 from ..merge import merge
 from ..volume_copy import copy_to_volume
 from .binder import Binder
@@ -151,7 +151,7 @@ class SqlService(Binder, QueryRunner, Ddl, Dml, TableCommands, CatalogCommands):
         if isinstance(e, duckdb.PermissionException):
             return PermissionDenied(f"Access denied by the SQL sandbox: {e}")
         if isinstance(e, duckdb.Error):
-            return BadRequest(f"SQL error: {e}")
+            return sql_error(str(e))
         if isinstance(e, (SqlglotError, pa.ArrowInvalid, pa.ArrowNotImplementedError)):
             return BadRequest(f"SQL error: {e}")
         return e

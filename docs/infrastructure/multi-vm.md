@@ -105,7 +105,7 @@ Do not run A and B together on the same VM (they would start duplicate workers).
 ## Sizing rules used by `gen_queues.py`
 
 - Per queue: `share = weight / Σ weights`; CPU and RAM = `share × (machine − reserve)`; at least 0.5 CPU and 1 GiB RAM or it refuses.
-- Concurrency per worker = `min(floor(cpus), floor(RAM / 1 GiB))`, DuckDB memory limit per task = 70 % of the worker's RAM ÷ concurrency.
+- Concurrency per worker = `min(floor(cpus), floor(RAM / 1 GiB))`, DuckDB memory limit per task = 55 % of the worker's RAM ÷ concurrency.
 - **Disk is advisory.** Docker cannot enforce a per-container disk quota on ordinary volumes; the budget is passed as `LITEBRICKS_DISK_BUDGET_MB` for the
   worker to enforce (clean scratch, refuse tasks) and for you to monitor. Since tables live in object storage, local disk is only scratch and logs.
 

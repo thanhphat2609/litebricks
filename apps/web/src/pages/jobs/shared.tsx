@@ -1,4 +1,5 @@
-import { api, Me, WsObject } from "../../api";
+import { api, Me, TaskRun, WsObject } from "../../api";
+import { fmtBytes } from "../../components/ui";
 
 export const ACTIVE = ["PENDING", "RUNNING"];
 
@@ -21,6 +22,16 @@ export function Engines({ names }: { names: string | null }) {
       ))}
     </span>
   );
+}
+
+/** The most memory a task used, for each of the two engines. */
+export function TaskMemory({ task: t }: { task: TaskRun }) {
+  const parts = [
+    t.sql_memory && `SQL ${fmtBytes(t.sql_memory)}`,
+    t.python_memory && `Python ${fmtBytes(t.python_memory)}`,
+  ];
+  const text = parts.filter(Boolean).join(" · ");
+  return text ? <small title="Most memory used by this task">{text}</small> : null;
 }
 
 /** Names in lineage: sources that are not tables say what they are. */

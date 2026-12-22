@@ -22,10 +22,11 @@ import time
 
 from ..catalog.store import Metastore, utcnow
 from .leases import Leases
+from .load import Load
 from .queue_schema import DDL, RUN_ACTIVE, RUN_COLUMNS, TASK_ACTIVE, TASK_COLUMNS
 
 
-class TaskQueue(Leases):
+class TaskQueue(Leases, Load):
     def __init__(self, store: Metastore, lease_seconds: float = 30.0):
         self.store = store
         self.lease_seconds = lease_seconds

@@ -19,6 +19,13 @@ Shared data appears under **Shared with me**. New users have no access to `main`
 
 ![Lineage of a table](../images/ui-lineage.png)
 
+## Many small files
+
+Each `INSERT` adds a file, and hundreds of small files make a table slow to read. LiteBricks joins them **by itself** after a write that leaves 50 too many.
+To do it now: **Catalog > a table > Details > Join small files**, or `OPTIMIZE my_table` in SQL. Readers and writers do not wait for it.
+
+The old files stay, because old versions of the table need them. `VACUUM my_table` deletes the ones that no version of the last 7 days uses.
+
 ## Connect another database
 
 Create a connection in **Connections**, or in SQL:

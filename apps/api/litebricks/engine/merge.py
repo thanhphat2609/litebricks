@@ -94,6 +94,7 @@ def merge(svc: SqlService, p: Principal, tree: exp.Merge, ctx: Ctx, etype: str, 
         raise BadRequest(f"MERGE into '{fn}' failed: {text}") from None
     ins, upd, dele = (int(r.get(f"num_target_rows_{k}", 0)) for k in ("inserted", "updated", "deleted"))
     svc.catalog.touch_table(fn)
+    svc.tables.after_write(p, fn, delta)
     svc.store.add_lineage(sources, fn, etype, eid)
     svc.store.audit(p.name, "MERGE_TABLE", fn, detail={"inserted": ins, "updated": upd, "deleted": dele})
     return QueryResult(

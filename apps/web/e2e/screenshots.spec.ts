@@ -36,6 +36,10 @@ test("pictures for the docs", async ({ browser }) => {
   await page.locator(".dag-node").first().waitFor();
   await shoot("run");
 
+  await page.goto("/compute");
+  await page.locator("tbody tr a").first().waitFor();
+  await shoot("compute");
+
   await page.goto("/catalog");
   await page.getByRole("treeitem", { name: "silver" }).getByLabel("expand").click();
   await page.getByRole("treeitem", { name: "orders" }).locator(".label").click();

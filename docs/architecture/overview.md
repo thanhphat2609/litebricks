@@ -36,7 +36,7 @@ flowchart LR
 2. sqlglot parses the rest. Kinds of statements we do not know are refused.
 3. Names become `catalog.schema.table`; permissions are checked; views are opened with their owner's rights.
 4. DuckDB runs the query in a new, locked connection that can only read what step 3 allowed.
-5. Writes go through delta-rs. What was read and written is saved as lineage.
+5. Writes go through delta-rs batch by batch, so a result can be larger than the memory. When a table has too many small files, they are joined ([decision 0008](../adr/0008-writes-as-a-stream-and-compaction.md)). What was read and written is saved as lineage.
 
 ## How a job runs
 
@@ -52,11 +52,11 @@ An open notebook works the same way, on the queue `interactive`, but its process
 | | With Azure Blob | Without |
 |---|---|---|
 | Tables `catalogs/<catalog>/<schema>/<table>/`, `volumes/`, `workspace/`, `runs/` | in the container | under `<home>` (`./lb_data`) |
-| `metastore.db`, `secret.key`, `admin_token`, temporary copies | under `<home>` | under `<home>` |
+| `metastore.db`, `secret.key`, `admin_token`, temporary copies, `spill/` (what does not fit in a query's memory) | under `<home>` | under `<home>` |
 
 ## Limits
 
-1. **One server.** Good for gigabytes, not for what a Spark cluster does with terabytes.
+1. **One server.** Good for gigabytes, not for what a Spark cluster does with terabytes. The [benchmark](../operations/benchmark.md) shows 1, 10 and 100 GB.
 2. **Python is kept apart only with `LITEBRICKS_SANDBOX=docker`.** With `process`, a cell can read the server's files. A container shares the kernel with the VM, so it is a good wall, not a perfect one.
 3. **SQL is DuckDB's**, not Spark's. There is no PySpark.
 4. The API looks like Databricks' but does not work with the `databricks-sdk`.

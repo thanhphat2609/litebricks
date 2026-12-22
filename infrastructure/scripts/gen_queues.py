@@ -125,7 +125,7 @@ def size_queues(queues, cpus: float, mem_mib: int, disk_mib: int):
                 "mem_mib": q_mem,
                 "disk_mib": int(disk_mib * share),
                 "concurrency": concurrency,
-                "duckdb_mem_mib": int(q_mem * 0.7 / concurrency),  # DuckDB limit is per task process
+                "duckdb_mem_mib": int(q_mem * 0.55 / concurrency),  # a task uses more than its limit
                 "duckdb_threads": max(1, math.floor(q_cpus / concurrency)),
             }
         )

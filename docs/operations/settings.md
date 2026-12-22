@@ -23,9 +23,16 @@ the live log of a running task is on the worker that runs it, and is uploaded wh
 | `LITEBRICKS_EXECUTION` | `local` | `queue`: only separate workers run tasks (`litebricks worker --queue etl --concurrency 2`) |
 | `LITEBRICKS_MAX_PARALLEL_TASKS` | `4` | tasks at once inside `litebricks serve` |
 | `LITEBRICKS_DUCKDB_MEMORY_LIMIT`, `LITEBRICKS_DUCKDB_THREADS` | `2GB`, `4` | per query and per task; the thread limit also applies to Polars |
+| `LITEBRICKS_COMPACT_FILES` | `50` | join the small files of a table after a write that leaves this many too many; `0` = never |
 | `LITEBRICKS_MAX_NOTEBOOKS` | `8` | notebooks open at once inside `litebricks serve` (a separate worker uses its `--concurrency`) |
 | `LITEBRICKS_NOTEBOOK_IDLE_MINUTES` | `30` | close a notebook that is not used for this long |
 | `LITEBRICKS_LEASE_SECONDS` | `30` | a worker silent for this long is treated as dead |
+
+### How much memory
+
+- A task can use **more than** `LITEBRICKS_DUCKDB_MEMORY_LIMIT`: that is for DuckDB's own data, and reading and writing files comes on top. With a limit of 2 GB the most we measured was 3.5 GB.
+- What does not fit goes to disk, in `<home>/spill`. That is slower. One query takes at most 70 % of the free disk space, so it cannot fill the disk; if that is not enough, it stops with an error.
+- **Compute** shows what each task really used. Start with the defaults, look there after a week, then change. [Benchmark](benchmark.md) has numbers for 1, 10 and 100 GB.
 
 ## Python cells
 

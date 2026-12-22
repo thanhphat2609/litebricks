@@ -127,6 +127,7 @@ export interface TableDetail extends TableInfo {
   columns: ColumnInfo[];
   version: number | null;
   num_files?: number;
+  small_files?: number;
   size_bytes?: number;
   partition_columns?: string[];
 }
@@ -175,6 +176,8 @@ export interface QueueInfo {
   waiting: number;
   running: number;
   slots: number;
+  waiting_seconds: number | null;
+  day: { tasks: number; mean_wait_seconds: number; longest_wait_seconds: number } | null;
 }
 export interface WorkerInfo {
   id: string;
@@ -215,6 +218,9 @@ export interface TaskRun {
   worker: string | null;
   queue: string | null;
   engines: string | null;
+  wait_seconds: number | null;
+  sql_memory: number | null;
+  python_memory: number | null;
   checks: { name: string; bad_rows: number }[];
 }
 export interface LineageTask extends TaskRun {

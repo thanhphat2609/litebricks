@@ -2,7 +2,7 @@
 
 A small, Databricks-like data platform on one server. SQL runs on **DuckDB**, Python runs on **Polars**, and tables are **Delta Lake** on Azure Blob Storage or local disk. No Spark, no cluster, no YAML: users write notebooks.
 
-> **Status: milestones 1 to 5 are done.** Notebooks with SQL and Python cells, jobs as graphs of notebooks, queues with workers, a database and code folder for every user, sharing, connections to MySQL, PostgreSQL and SQL Server, lineage, Google Sign-In, Python in containers of its own, and backup are tested in CI. **Not done:** a run on real Azure (milestone 7), and a sign-in with a real Google client. See the [roadmap](docs/roadmap.md).
+> **Status: milestones 1 to 6 are done.** Notebooks with SQL and Python cells, jobs as graphs of notebooks, queues with workers, a database and code folder for every user, sharing, connections to MySQL, PostgreSQL and SQL Server, lineage, Google Sign-In, Python in containers of its own, backup, waiting time and memory of every task, and automatic compaction are tested in CI. **Not done:** a run on real Azure (milestone 7), and a sign-in with a real Google client. See the [roadmap](docs/roadmap.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/ui-home-dark.png">
@@ -12,6 +12,8 @@ A small, Databricks-like data platform on one server. SQL runs on **DuckDB**, Py
 ![A notebook with SQL and Python cells, each showing its engine](docs/images/ui-notebook.png)
 
 ![A job run: the graph of notebooks and the log](docs/images/ui-run.png)
+
+![Compute: queues, memory and workers](docs/images/ui-compute.png)
 
 ## Try it
 
@@ -54,7 +56,7 @@ More in the [architecture overview](docs/architecture/overview.md).
 | [`apps/web`](apps/web) | web app (React + TypeScript) and browser tests |
 | [`docs`](docs/index.md) | all documentation |
 | [`infrastructure`](infrastructure/README.md) | Docker image, non-prod and prod files |
-| [`scripts`](scripts) | the structure check that CI runs |
+| [`scripts`](scripts) | the structure check that CI runs, and the benchmark |
 
 Every file is listed in the [codemap](docs/architecture/codemap.md).
 
@@ -64,7 +66,7 @@ Every file is listed in the [codemap](docs/architecture/codemap.md).
 |---|---|
 | Use it | [Notebooks](docs/guide/notebooks.md), [Jobs](docs/guide/jobs.md), [Data and access](docs/guide/data-and-access.md) |
 | Change it | [Development](docs/getting-started/development.md), [Design system](docs/design/design-system.md), [Decisions](docs/adr/README.md) |
-| Run it | [Settings](docs/operations/settings.md), [Infrastructure](docs/infrastructure/overview.md), [Production](docs/operations/production.md) |
+| Run it | [Settings](docs/operations/settings.md), [Infrastructure](docs/infrastructure/overview.md), [Production](docs/operations/production.md), [Benchmark](docs/operations/benchmark.md) |
 
 ## Security in short
 

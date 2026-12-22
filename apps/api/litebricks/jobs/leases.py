@@ -33,7 +33,8 @@ class Leases:
             attempts = task["max_retries"] + 1
             c.execute(
                 "UPDATE task_runs SET status='RUNNING', attempt=?, started_at=?, ended_at=NULL, exit_code=NULL,"
-                " message=?, lease=?, heartbeat_at=?, worker=?, host=? WHERE rowid=?",
+                " message=?, lease=?, heartbeat_at=?, worker=?, host=?, wait_seconds=?, sql_memory=NULL,"
+                " python_memory=NULL WHERE rowid=?",
                 (
                     attempt,
                     utcnow(),
@@ -42,6 +43,7 @@ class Leases:
                     time.time(),
                     worker_id,
                     host,
+                    max(0.0, time.time() - t["available_at"]),
                     t["rowid"],
                 ),
             )
@@ -137,6 +139,14 @@ class Leases:
             (path, sha, engines, claim.lease),
         )
 
+    def note_memory(self, run_id: str, task_key: str, sql: int | None = None, python: int | None = None) -> None:
+        """Keep the highest value of the attempt."""
+        self.store.execute(
+            "UPDATE task_runs SET sql_memory=NULLIF(MAX(COALESCE(sql_memory,0), ?), 0),"
+            " python_memory=NULLIF(MAX(COALESCE(python_memory,0), ?), 0) WHERE run_id=? AND task_key=?",
+            (sql or 0, python or 0, run_id, task_key),
+        )
+
     def note_check(self, run_id: str, task_key: str, name: str, bad_rows: int) -> None:
         self.store.execute(
             "INSERT OR REPLACE INTO data_checks(run_id, task_key, name, bad_rows, checked_at) VALUES (?,?,?,?,?)",
@@ -191,43 +201,3 @@ class Leases:
                     )
                 self._advance(c, t["run_id"])
         return len(rows)
-
-    def status(self, queues: list[str]) -> dict:
-        """What the Compute page shows: live workers, and per queue how many tasks wait and run."""
-        limit = time.time() - self.lease_seconds
-        workers = [
-            {
-                "id": w["id"],
-                "host": w["host"],
-                "queues": w["queues"].split(","),
-                "concurrency": w["concurrency"],
-                "started_at": w["started_at"],
-                "running": w["running"],
-            }
-            for w in self.store.query(
-                "SELECT w.*, (SELECT COUNT(*) FROM task_runs t WHERE t.worker=w.id AND t.status='RUNNING')"
-                " + (SELECT COUNT(*) FROM nb_sessions n WHERE n.worker=w.id AND n.status='RUNNING') running"
-                " FROM workers w WHERE heartbeat_at >= ? ORDER BY id",
-                (limit,),
-            )
-        ]
-        count = {
-            (r["queue"], r["status"]): r["n"]
-            for r in self.store.query(
-                "SELECT queue, status, COUNT(*) n FROM task_runs WHERE status IN ('QUEUED','RUNNING')"
-                " GROUP BY queue, status"
-            )
-        }
-        names = list(dict.fromkeys([*queues, *(q for w in workers for q in w["queues"])]))
-        return {
-            "workers": workers,
-            "queues": [
-                {
-                    "name": q,
-                    "waiting": count.get((q, "QUEUED"), 0),
-                    "running": count.get((q, "RUNNING"), 0),
-                    "slots": sum(w["concurrency"] for w in workers if q in w["queues"]),
-                }
-                for q in names
-            ],
-        }

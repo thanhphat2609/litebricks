@@ -26,7 +26,6 @@ class Dml:
         info = self.tables._modify_access(p, fn)
         if info.table_type == "VIEW":
             raise BadRequest("Cannot insert into a view")
-        data, sources = self._select_arrow(p, body, ctx)
         tschema = pa.schema(self.tables.open_delta(info).schema().to_arrow())
         names = col_names if col_names is not None else tschema.names
         lower_target = {n.lower(): n for n in tschema.names}
@@ -34,18 +33,14 @@ class Dml:
         unknown = [n for n in names if n not in tschema.names]
         if unknown:
             raise BadRequest(f"Unknown column(s) {unknown} for table '{fn}'")
-        if data.num_columns != len(names):
-            raise BadRequest(f"INSERT supplies {data.num_columns} column(s) but {len(names)} expected")
         if len(set(names)) != len(names):
             raise BadRequest("Duplicate column in INSERT column list")
-        provided = {n: data.column(i) for i, n in enumerate(names)}
-        arrays = []
-        for f in tschema:
-            col = provided.get(f.name)
-            arrays.append(pa.nulls(data.num_rows, f.type) if col is None else col.cast(f.type))
-        aligned = pa.Table.from_arrays(arrays, schema=tschema)
         mode = "overwrite" if tree.args.get("overwrite") else "append"
-        res = self.tables.write(p, fn, aligned, mode=mode, sources=sources, entity_type=etype, entity_id=eid or qid)
+        with self._stream(p, body, ctx) as (data, sources):
+            if len(data.schema) != len(names):
+                raise BadRequest(f"INSERT supplies {len(data.schema)} column(s) but {len(names)} expected")
+            rows = data.aligned(tschema, names)
+            res = self.tables.write(p, fn, rows, mode=mode, sources=sources, entity_type=etype, entity_id=eid or qid)
         return QueryResult(
             statement_type="INSERT", rows_affected=res["rows"], message=f"{res['rows']} row(s) inserted into {fn}"
         )
