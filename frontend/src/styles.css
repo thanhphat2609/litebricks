@@ -173,3 +173,24 @@ dl.kv div { min-width: 0; } dl.kv dt { color: var(--muted); font-size: 12px; } d
 .login-card .brand { color: var(--text); padding: 0 0 4px; }
 .login-card input { width: 100%; padding: 8px 10px; }
 .row.share { align-items: stretch; } .row.share > * { height: 34px; box-sizing: border-box; }
+
+label.icon-btn { cursor: pointer; }
+
+/* ------------------------------------------------------------------ notebooks */
+.nb-cells { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 40vh; background: var(--bg); }
+.nb-cell { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.nb-cell:focus-within { border-color: var(--focus); }
+.nb-head { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--panel-2); border-bottom: 1px solid var(--line-2); }
+.nb-head input, .nb-head select { height: 28px; box-sizing: border-box; font-size: 12.5px; } .nb-head input { width: 150px; font-family: var(--mono); }
+.nb-head .flip { transform: rotate(180deg); }
+.engine { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 4px; background: var(--neutral-bg); color: var(--neutral-fg); white-space: nowrap; }
+.engine.duckdb { background: var(--warn-bg); color: var(--warn); } .engine.polars { background: var(--run-bg); color: var(--run); }
+.nb-out { border-top: 1px solid var(--line-2); padding: 8px 12px; }
+.nb-out .grid-wrap { max-height: 380px; } .nb-out .hint { margin: 4px 0 0; }
+.nb-text { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; }
+.nb-text.message { color: var(--muted); } .nb-text.error { background: var(--err-bg); color: var(--err-fg); padding: 8px 10px; border-radius: 4px; }
+.nb-markdown { padding: 6px 16px; min-height: 30px; }
+.nb-add { display: flex; justify-content: center; gap: 8px; height: 26px; align-items: center; opacity: 0; transition: opacity .12s; }
+.nb-add:hover, .nb-add:focus-within, .nb-add.always { opacity: 1; } .nb-add.always { height: 48px; }
+.nb-add button { font-size: 12px; padding: 1px 9px; height: 22px; } .nb-add.always button { height: 30px; padding: 4px 12px; }
+.nb-status { font-size: 12px; color: var(--muted); } .nb-status.running::before { content: '● '; color: var(--ok); } .nb-status.queued::before { content: '● '; color: var(--warn); }

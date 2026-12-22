@@ -23,28 +23,36 @@ def _worker(args) -> int:
 
     from .config import load_settings
     from .jobs.worker import Worker
+    from .notebooks.host import NotebookHost
+    from .notebooks.service import QUEUE
     from .runtime import Runtime
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("azure").setLevel(logging.WARNING)     # otherwise it logs every blob request
     settings = load_settings(args.home, execution="queue")
-    queues = args.queue or list(settings.queues)
-    unknown = [q for q in queues if q not in settings.queues]
+    allowed = [*settings.queues, QUEUE]
+    queues = args.queue or allowed
+    unknown = [q for q in queues if q not in allowed]
     if unknown or args.concurrency < 1:
-        print(f"Unknown queue: {', '.join(unknown)} (LITEBRICKS_QUEUES is {', '.join(settings.queues)})" if unknown
+        print(f"Unknown queue: {', '.join(unknown)} (known: {', '.join(allowed)})" if unknown
               else "--concurrency must be 1 or more", file=sys.stderr)
         return 2
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
     rt = Runtime(settings)
-    worker = Worker(rt, queues, args.concurrency)
-    worker.start()
-    print(f"LiteBricks worker {worker.id}: queues {', '.join(queues)}, {args.concurrency} task(s) at a time", flush=True)
+    tasks = [q for q in queues if q != QUEUE]
+    workers = [Worker(rt, tasks, args.concurrency)] if tasks else []
+    if QUEUE in queues:
+        workers.append(NotebookHost(rt, args.concurrency))
+    for w in workers:
+        w.start()
+    print(f"LiteBricks worker {workers[0].id}: queues {', '.join(queues)}, {args.concurrency} task(s) at a time", flush=True)
     while not stop.wait(1):
         pass
     print("Stopping: running tasks go back to the queue", flush=True)
-    worker.stop()
+    for w in workers:
+        w.stop()
     rt.close()
     return 0
 

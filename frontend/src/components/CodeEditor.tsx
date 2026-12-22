@@ -1,5 +1,5 @@
 import Editor, { OnMount } from '@monaco-editor/react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import '../monaco-setup'
 import { useTheme } from '../theme'
 
@@ -12,6 +12,7 @@ interface Props {
   onChange: (v: string) => void
   language: string
   height?: string | number
+  autoHeight?: boolean          // as tall as the text (notebook cells)
   readOnly?: boolean
   onRun?: () => void
   onSave?: () => void
@@ -20,15 +21,22 @@ interface Props {
 }
 
 /** Monaco wrapper. Ctrl/Cmd+Enter -> onRun, Ctrl/Cmd+S -> onSave. */
-export default function CodeEditor({ value, onChange, language, height = '100%', readOnly, onRun, onSave, handleRef, insertRef }: Props) {
+export default function CodeEditor({ value, onChange, language, height = '100%', autoHeight, readOnly, onRun, onSave, handleRef, insertRef }: Props) {
   const { resolved } = useTheme()
+  const [fit, setFit] = useState(60)
   const runRef = useRef(onRun)
   const saveRef = useRef(onSave)
   useEffect(() => { runRef.current = onRun; saveRef.current = onSave })
 
   const mount: OnMount = (editor: Ed, monaco) => {
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => runRef.current?.())
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current?.())
+    // actions belong to one editor; commands would go to the editor that was created last
+    editor.addAction({ id: 'lb-run', label: 'Run', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter], run: () => runRef.current?.() })
+    editor.addAction({ id: 'lb-save', label: 'Save', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS], run: () => saveRef.current?.() })
+    if (autoHeight) {
+      const resize = () => setFit(Math.max(48, editor.getContentHeight()))
+      editor.onDidContentSizeChange(resize)
+      resize()
+    }
     if (handleRef) handleRef.current = {
       getSelection: () => {
         const sel = editor.getSelection()
@@ -45,7 +53,7 @@ export default function CodeEditor({ value, onChange, language, height = '100%',
 
   return (
     <Editor
-      height={height}
+      height={autoHeight ? fit : height}
       language={language}
       theme={resolved === 'dark' ? 'vs-dark' : 'vs'}
       value={value}
@@ -53,7 +61,9 @@ export default function CodeEditor({ value, onChange, language, height = '100%',
       onMount={mount}
       loading={<div className="empty">Loading editor…</div>}
       options={{ minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, readOnly, automaticLayout: true,
-        tabSize: 4, wordWrap: 'off', renderWhitespace: 'selection', fixedOverflowWidgets: true }}
+        tabSize: 4, wordWrap: 'off', renderWhitespace: 'selection', fixedOverflowWidgets: true,
+        ...(autoHeight && { padding: { top: 6, bottom: 6 }, lineNumbersMinChars: 3, folding: false,
+          scrollbar: { vertical: 'hidden' as const, alwaysConsumeMouseWheel: false }, overviewRulerLanes: 0 }) }}
     />
   )
 }

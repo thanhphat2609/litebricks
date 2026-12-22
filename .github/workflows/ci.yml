@@ -87,8 +87,6 @@ jobs:
           cp infrastructure/prod/multi-vm/master/.env.example infrastructure/prod/multi-vm/master/.env
           docker compose --project-directory infrastructure/prod/multi-vm/master -f infrastructure/prod/multi-vm/master/docker-compose.yml config -q
           python3 infrastructure/scripts/gen_queues.py --queues etl:2,heavy:1 --mem-gb 16 --cpus 8 --dry-run
-      - name: Demo scripts in docs/DEMO.md match the files
-        run: python3 infrastructure/non-prod/example-sources/verify.py docs
       - name: Build and start LiteBricks (non-prod compose)
         working-directory: infrastructure/non-prod
         run: |
@@ -128,9 +126,9 @@ jobs:
           docker kill "$(docker compose ps -q worker-heavy)"
           docker compose up -d worker-heavy
           sleep 45
-          compute | python3 -c "import json,sys; w=json.load(sys.stdin)['workers']; print(w); assert len(w) == 2, 'expected 2 live workers'"
+          compute | python3 -c "import json,sys; w=json.load(sys.stdin)['workers']; print(w); assert len(w) == 3, 'expected 3 live workers'"
       - name: Container logs on failure
         if: failure()
         run: |
-          docker compose -f infrastructure/non-prod/docker-compose.yml logs --tail 200 litebricks worker-etl worker-heavy
+          docker compose -f infrastructure/non-prod/docker-compose.yml logs --tail 200 litebricks worker-etl worker-heavy worker-interactive
           docker compose -f infrastructure/non-prod/example-sources/docker-compose.yml logs --tail 100

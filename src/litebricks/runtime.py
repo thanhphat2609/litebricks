@@ -37,6 +37,8 @@ class Runtime:
         self.sql = SqlService(self)
         from .jobs.service import JobService
         self.jobs = JobService(self)
+        from .notebooks.service import NotebookService
+        self.notebooks = NotebookService(self)
 
     @classmethod
     def open(cls, home=None, **overrides) -> "Runtime":

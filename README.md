@@ -1,7 +1,7 @@
 # LiteBricks
 
 A single-node, Databricks-style lakehouse: **DuckDB** for SQL, **Polars** for DataFrames, **Delta Lake** tables,
-a Unity-Catalog-style catalog, a SQL editor, a workspace and jobs that run Python files. No JVM, no cluster.
+a Unity-Catalog-style catalog, a SQL editor, notebooks with SQL and Python cells, and jobs. No JVM, no cluster.
 See [PLAN.md](PLAN.md) for design decisions and honest limits.
 
 ## Architecture
@@ -100,23 +100,42 @@ Shared data appears under **Shared with me**. New users have no access to `main`
 For local-only use without login: `litebricks serve --no-auth` (refused on non-loopback hosts).
 Data lives in `./lb_data` (override with `--home` or `$LITEBRICKS_HOME`). Node is only needed to build the UI.
 
-## Write a job
+## Notebooks
 
-Create `Users/<you>/etl/orders.py` in the Workspace, then **Create job** (or `POST /api/2.1/jobs`), or define the job as a YAML file (below):
+**Workspace > New notebook.** A notebook has SQL and Python cells, and every cell shows the engine that runs it:
 
-```python
-import litebricks as lb
+| Cell | Engine | Use it to |
+|---|---|---|
+| SQL | **DuckDB** | read and write tables, load files, build models |
+| SQL with *Run in* set to a connection | that database (MySQL, PostgreSQL, SQL Server, SQLite) | read from a source system |
+| Python | **Polars** (plain Polars code, no LiteBricks library) | transform data, call an API, anything Python can do |
 
-day = lb.param("day", "2024-01-01")
-df = lb.sql(f"SELECT * FROM main.default.orders WHERE order_date = '{day}'")   # DuckDB -> Polars
-lb.write_table(df, "main.default.orders_daily", mode="overwrite")               # Delta, lineage recorded
+Cells share their results by name:
+
+- Give a SQL cell a **result name** and Python cells get it as a Polars `LazyFrame`.
+- SQL cells can read any Polars frame by its name: `CREATE OR REPLACE TABLE gold.top AS SELECT * FROM top`.
+- Tables are read and written in SQL cells. That is how permissions and lineage work without a library.
+
+Names without a database mean your own: `silver.orders` is `<you>.silver.orders`. Load data the way you like, for example one Parquet folder per day:
+
+```sql
+COPY (SELECT *, current_date AS ingestion_date FROM orders)
+  TO '/Volumes/<you>/raw/files/orders' (FORMAT parquet, PARTITION_BY (ingestion_date), OVERWRITE_OR_IGNORE true)
 ```
+
+An open notebook is its own process that keeps its variables. **Stop** ends the running cell, **Restart** forgets the variables, and after 30 minutes without use it is closed
+(results stay visible). The file (`orders.nb.py`) is plain text in the `# %%` format, so it works in git and in other editors. Example notebooks: [the demo](docs/DEMO.md).
+
+## Jobs
+
+A job runs one or more notebooks (or `.py` files), in order of their dependencies, by hand or on a schedule: **Create job** in the notebook or in **Jobs & Pipelines**.
+The log shows every cell with its engine and result. Notebooks pass data to each other through tables.
 
 ### Queues and workers
 
 Each task waits in a **queue** (`etl` by default, `heavy` for big ones; choose it per task in the job editor) until a worker of that queue has a free slot.
 Runs over the job's *max concurrent runs* wait their turn. If a worker dies, its task is queued again after 30 seconds, so **writes must be safe to repeat**
-(overwrite or replace, not a blind append). **Compute** shows the queues and workers.
+(replace or `MERGE`, not a blind append). Open notebooks use their own queue, `interactive`. **Compute** shows the queues and workers.
 
 `litebricks serve` runs tasks itself. To use separate workers, start the server with `LITEBRICKS_EXECUTION=queue` and run
 `litebricks worker --queue etl --concurrency 2` next to it (same `--home`; the Docker setup does this for you). Limits:
@@ -126,9 +145,13 @@ Runs over the job's *max concurrent runs* wait their turn. If a worker dies, its
 | `LITEBRICKS_QUEUES` | `etl,heavy` | the allowed queues; the first is the default |
 | `LITEBRICKS_MAX_PARALLEL_TASKS` | `4` | tasks at once inside `litebricks serve` |
 | `LITEBRICKS_DUCKDB_MEMORY_LIMIT`, `LITEBRICKS_DUCKDB_THREADS` | `2GB`, `4` | per query and per task; the thread limit also applies to Polars |
+| `LITEBRICKS_MAX_NOTEBOOKS` | `8` | notebooks open at once inside `litebricks serve` (a separate worker uses its `--concurrency`) |
+| `LITEBRICKS_NOTEBOOK_IDLE_MINUTES` | `30` | close a notebook that is not used for this long |
 | `LITEBRICKS_LEASE_SECONDS` | `30` | a worker silent for this long is treated as dead |
 
-## Pipelines as YAML
+## Older ways: YAML pipelines and the `litebricks` library
+
+These keep working for existing jobs, but get no new features. Use notebooks for new work.
 
 A pipeline is a YAML file in the workspace (for example `Users/<you>/jobs/daily.yaml`) and the file is the source of truth for its job:
 
@@ -151,15 +174,7 @@ A task that only reads (or only writes to an external database) leaves no table 
 
 ## Connect to other databases
 
-```python
-import litebricks as lb
-
-df = lb.read_sql("sales_mysql", "SELECT * FROM orders WHERE day = '2024-01-01'")   # stored connection -> Polars
-lb.write_table(df, "main.default.orders", mode="overwrite")                        # land it in the lakehouse
-
-c = lb.connection("sales_mysql")            # also: c.write(df, "t", if_exists="append"), c.execute("DELETE ...")
-tmp = lb.mysql_connection("host", "user", "password", "db")   # ad-hoc (literal password in code: discouraged)
-```
+In a notebook choose the connection in a SQL cell's *Run in* list. In a `.py` file: `lb.read_sql("sales_mysql", "SELECT ...")` or `lb.connection("sales_mysql").write(df, "t")`.
 Create stored connections in the **Connections** page or with SQL
 (`CREATE CONNECTION sales_mysql TYPE mysql OPTIONS (host '...', database '...', user '...', password '...')`).
 Passwords are encrypted with the key in `<home>/secret.key` (**back it up**: without it stored passwords are unrecoverable)
@@ -171,27 +186,28 @@ and are redacted from query history. Using a connection needs `USE CONNECTION`; 
 |---|---|
 | Catalog: catalogs / schemas / managed + external tables / views / volumes | yes |
 | Grants (USE CATALOG, USE SCHEMA, SELECT, MODIFY, ...), inheritance, groups, ownership, audit, lineage | yes |
-| SQL: SELECT/WITH, CTAS, CREATE TABLE, INSERT, UPDATE, DELETE, TRUNCATE, views, time travel, DESCRIBE/HISTORY, RESTORE, OPTIMIZE, VACUUM, SHOW, USE, GRANT/REVOKE | yes |
-| `MERGE`, stored procedures, Spark-only SQL | **no** (clear error) |
+| SQL: SELECT/WITH, CTAS, CREATE TABLE, INSERT, UPDATE, DELETE, MERGE, TRUNCATE, `COPY ... TO` a volume, views, time travel, DESCRIBE/HISTORY, RESTORE, OPTIMIZE, VACUUM, SHOW, USE, GRANT/REVOKE | yes |
+| Notebooks: DuckDB and Polars cells that share results, cells on a connection, stop, restart, as job tasks | yes, with a browser test in CI |
+| Stored procedures, Spark-only SQL | **no** (clear error) |
 | Jobs: multi-task DAG, retries, timeouts, cancel, cron + timezone, logs, run-as-owner; queues, workers, recovery from a killed worker | yes |
 | UI: categorised sidebar, Catalog Explorer, Connections, SQL Editor, Workspace editor, Jobs / Job runs, History, Compute, Admin; light / dark / system theme | yes |
 | Connections to MySQL / SQL Server / PostgreSQL / SQLite (`lb.read_sql`, `lb.connection`, `CREATE CONNECTION`), encrypted secrets | yes. CI runs the demo path (create connection, test, read, land in Delta) against real MySQL, PostgreSQL and SQL Server containers; **partitioned reads, write-back to a source and special-character passwords are verified only against SQLite** |
 | Tables, workspace, volumes and run logs on Azure Blob (Azurite) | yes: whole suite passes with `LITEBRICKS_TEST_AZURE=all`; a real storage account, a managed identity and a Codespace are **not yet tested** |
 | Docker image (`infrastructure/docker`) and non-prod compose | image built and started with its queue workers in CI, including a killed worker; several workers per queue (`--scale`) **not run on a Docker machine**; prod multi-VM files **not run** |
-| Running scripts from a laptop (remote client, P8), notebooks and `MERGE` (P10) | not yet |
+| Running scripts from a laptop (remote client, P8) | not yet |
 | Postgres metastore and worker VMs (P11); Google Sign-In (email sign-in is an unverified demo mode) | not yet: designed in [PLAN.md](PLAN.md) section 8 |
 | YAML pipelines (validate, sync, export), Admin > Lineage, email sign-in with unique `thanh_phat`-style storage names | yes: 60 tests (also on blob); the UI was checked by hand in Edge with 18 scripted browser checks against Azurite (not part of CI) |
 
 ## Tests
 
 ```powershell
-.venv\Scripts\python -m pytest -o addopts="" --basetemp=C:\lbtmp   # backend (232 tests; 8 need Azurite and skip without it, set LITEBRICKS_TEST_AZURE=1; =all runs everything on blob); short basetemp avoids Windows MAX_PATH errors
+.venv\Scripts\python -m pytest -o addopts="" --basetemp=C:\lbtmp   # backend (8 tests need Azurite and skip without it, set LITEBRICKS_TEST_AZURE=1; =all runs everything on blob); short basetemp avoids Windows MAX_PATH errors
 cd frontend; npm run typecheck
 ```
 
 ## Security notes
 
-- Catalog privileges are enforced for SQL and the API. A **job is an OS process** with the server's file access,
+- Catalog privileges are enforced for SQL and the API. A **job or notebook is an OS process** with the server's file access,
   so it is not a sandbox against a malicious script; do not give untrusted users the ability to create jobs on a shared host.
 - Non-admins can only read/write `Users/<name>/` in the workspace, and a job may only run files from its owner's folder
   (admins: anywhere), which prevents running someone else's editable code with your privileges.

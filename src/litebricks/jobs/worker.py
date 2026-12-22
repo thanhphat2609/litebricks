@@ -7,20 +7,19 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import threading
 import time
-import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from ..catalog.store import utcnow
+from ..notebooks.format import is_notebook
 from .pipeline import sha as content_sha
+from .process import kill_tree, popen, task_env, worker_id
 from .queue import Claim
 
 if TYPE_CHECKING:
@@ -33,7 +32,7 @@ Outcome = tuple[str, int | None, str | None]        # status, exit code, message
 
 
 class Worker:
-    def __init__(self, rt: "Runtime", queues: list[str], concurrency: int, worker_id: str | None = None):
+    def __init__(self, rt: "Runtime", queues: list[str], concurrency: int, name: str | None = None):
         if not queues or concurrency < 1:
             raise ValueError("a worker needs at least one queue and a concurrency of 1 or more")
         self.rt = rt
@@ -41,8 +40,7 @@ class Worker:
         self.settings = rt.settings
         self.queues = list(queues)
         self.concurrency = concurrency
-        self.host = socket.gethostname()
-        self.id = worker_id or os.environ.get("LITEBRICKS_WORKER_ID") or f"{self.host}-{uuid.uuid4().hex[:6]}"
+        self.host, self.id = worker_id(name)
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._lock = threading.Lock()
@@ -181,20 +179,10 @@ class Worker:
         self.queue.note_script(claim, claim.task["file_path"], sha)
 
     def _env(self, claim: Claim) -> dict[str, str]:
-        s = self.settings
-        env = {**os.environ,
-               "LITEBRICKS_HOME": str(s.home),
-               "LITEBRICKS_PRINCIPAL": claim.run["run_as"],
-               "LITEBRICKS_RUN_ID": claim.run["id"], "LITEBRICKS_JOB_ID": claim.run["job_id"],
-               "LITEBRICKS_TASK_KEY": claim.key,
-               "LITEBRICKS_PARAMS": json.dumps({**claim.task["parameters"], **claim.run["parameters"]}),
-               "LITEBRICKS_DUCKDB_MEMORY_LIMIT": s.duckdb_memory_limit,
-               "LITEBRICKS_DUCKDB_THREADS": str(s.duckdb_threads),
-               "POLARS_MAX_THREADS": os.environ.get("POLARS_MAX_THREADS") or str(s.duckdb_threads),
-               "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
-        if s.storage_uri:       # the task must read and write the same storage as the server
-            env["LITEBRICKS_STORAGE_URI"] = s.storage_uri
-        return env
+        return {**task_env(self.settings, claim.run["run_as"]),
+                "LITEBRICKS_RUN_ID": claim.run["id"], "LITEBRICKS_JOB_ID": claim.run["job_id"],
+                "LITEBRICKS_TASK_KEY": claim.key,
+                "LITEBRICKS_PARAMS": json.dumps({**claim.task["parameters"], **claim.run["parameters"]})}
 
     def _spawn(self, claim: Claim, ev: threading.Event, script: Path, log_path: Path) -> Outcome:
         with log_path.open("ab") as out:
@@ -206,7 +194,8 @@ class Worker:
             except Exception as e:  # noqa: BLE001
                 out.write(f"Task file rejected: {e}\n".encode())
                 return "FAILED", None, f"Task file rejected: {e}"
-            proc = _popen([sys.executable, "-u", str(script)], cwd=str(script.parent), env=self._env(claim), stdout=out)
+            module = ["-m", "litebricks.notebooks.runner"] if is_notebook(script.name) else []
+            proc = popen([sys.executable, "-u", *module, str(script)], cwd=str(script.parent), env=self._env(claim), stdout=out)
             deadline = time.monotonic() + claim.timeout if claim.timeout else None
             while True:
                 try:
@@ -230,31 +219,3 @@ class Worker:
             if code == -getattr(signal, "SIGKILL", 9):
                 return "FAILED", code, "Killed by the system, most likely because it used too much memory"
             return "FAILED", code, f"Exited with code {code}"
-
-
-def _popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen:
-    """Start a task process in its own group. On Linux it dies with its worker, and it is the first to go when memory runs out."""
-    if os.name == "nt":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        kwargs["start_new_session"] = True
-        if shutil.which("setpriv"):     # util-linux: without this, a killed worker leaves its task running unseen
-            cmd = ["setpriv", "--pdeathsig", "KILL", "--", *cmd]
-    proc = subprocess.Popen(cmd, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kwargs)
-    try:
-        Path(f"/proc/{proc.pid}/oom_score_adj").write_text("900")
-    except OSError:
-        pass                            # not Linux, or already finished
-    return proc
-
-
-def kill_tree(proc: subprocess.Popen) -> None:
-    if proc.poll() is None:
-        try:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, check=False)
-            else:
-                os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            proc.kill()
-    proc.wait()

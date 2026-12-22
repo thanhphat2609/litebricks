@@ -265,7 +265,8 @@ class TaskQueue:
         limit = time.time() - self.lease_seconds
         workers = [{"id": w["id"], "host": w["host"], "queues": w["queues"].split(","), "concurrency": w["concurrency"],
                     "started_at": w["started_at"], "running": w["running"]} for w in self.store.query(
-            "SELECT w.*, (SELECT COUNT(*) FROM task_runs t WHERE t.worker=w.id AND t.status='RUNNING') running"
+            "SELECT w.*, (SELECT COUNT(*) FROM task_runs t WHERE t.worker=w.id AND t.status='RUNNING')"
+            " + (SELECT COUNT(*) FROM nb_sessions n WHERE n.worker=w.id AND n.status='RUNNING') running"
             " FROM workers w WHERE heartbeat_at >= ? ORDER BY id", (limit,))]
         count = {(r["queue"], r["status"]): r["n"] for r in self.store.query(
             "SELECT queue, status, COUNT(*) n FROM task_runs WHERE status IN ('QUEUED','RUNNING') GROUP BY queue, status")}
