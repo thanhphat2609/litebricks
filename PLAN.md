@@ -153,7 +153,7 @@ tests/
   read/partitioned read/write/execute against SQLite inside a job subprocess. **MySQL / SQL Server / Postgres are NOT verified against live servers** until someone runs the optional integration test with real credentials.
 - Known limits: no foreign catalogs yet (querying remote tables from the SQL editor); no lineage from connections; a malicious job on the same VM can read the encryption key.
 
-**Next up: P8 (remote client) and the rest of P9, then P11.** Before trusting P7 on production databases, extend the CI check (which covers connect and read only)
+**Next up: see [section 9](#9-roadmap-from-here-added-2026-12-22-simple-notebook-first-demo-on-azure), which replaces the earlier order (P8, P9, P11).** Before trusting P7 on production databases, extend the CI check (which covers connect and read only)
 to partitioned read, write-back and a special-character password against real MySQL, SQL Server and Postgres, and fix any ConnectorX URI differences it reveals.
 
 ### UI polish (done after P7)
@@ -227,3 +227,146 @@ Until P11 exists, `worker_id` is the host or container name. Queues and per-work
 
 **Order of work.** Storage interface and YAML jobs first (they produce the versions lineage records), then the lineage columns and Admin tab, then tables on blob.
 **Docs to update when built:** README (layout, status table, run instructions), `infrastructure/docs/multi-vm-setup.md`, the prod `.env.example` / compose files, `gen_queues.py`, the non-prod compose (Azurite), `docs/DEMO.md` (lineage step now shows the connection sources).
+
+## 9. Roadmap from here (added 2026-12-22): simple, notebook-first, demo on Azure
+
+This section sets the order of work. Where it differs from sections 4 and 8, this section wins; the older text stays as the design record.
+Nothing in this section is built yet, except where it says **exists**.
+
+### Principles
+
+1. **Simple first.** One VM, one compose file, one way to do each thing. A new service or setting needs a reason.
+2. **Users write notebooks, not YAML.** SQL cells run on **DuckDB**, Python cells run on **Polars**, and the engine is always shown.
+3. **No LiteBricks library in user code.** Python cells are plain `import polars as pl`.
+4. **Azure only.** Azurite locally and in CI, a real storage account for the demo.
+5. **Every milestone ships with tests in CI.** The Azure demo is the last milestone.
+
+### What we already have, and what is missing
+
+| Area | Exists | Missing |
+|---|---|---|
+| User workspace | `Users/<name>/` created at sign-in, stored in blob, closed to other non-admins | nothing for code |
+| User database | users can own a catalog; "a database is a catalog" is the P11a design | a new user has **no privileges**, so they cannot create one; nothing creates it for them |
+| Sign-in | email, unverified demo mode; access tokens | Google Sign-In |
+| Jobs | DAG, retries, cron, cancel, logs, YAML sync | queues and workers (`litebricks worker`), enforced limits, waiting instead of a conflict error |
+| Notebooks | none, only `.py` files using the `litebricks` SDK | everything |
+| Loading data | `lb.read_sql` from MySQL, PostgreSQL, SQL Server | the same from a SQL cell, and `COPY ... TO` a volume |
+| CI | backend suite (twice, once on Azurite), UI build, Docker end-to-end demo | lint, browser tests, a worker test |
+| CD | none | deploy to the Azure VM, as in `data-platform-dbtcore-ui` |
+
+### Notebook design
+
+A notebook is one text file in the user's workspace, in the `# %%` cell format, so it diffs well in git:
+
+```python
+# %% [sql] orders
+# SELECT * FROM thanh_phat.silver.orders WHERE status = 'completed'
+
+# %% [python]
+import polars as pl
+top = orders.group_by("customer_id").agg(pl.col("amount").sum().alias("total"))
+
+# %% [sql]
+# CREATE OR REPLACE TABLE thanh_phat.gold.top_customers AS SELECT * FROM top
+```
+
+- The UI hides the comment marks: a SQL cell looks like SQL. Each cell has a **DuckDB** or **Polars** badge, also shown on job runs and lineage.
+- A named SQL cell gives its result to later Python cells as a Polars LazyFrame. A Polars frame can be queried by name in later SQL cells.
+  (Checked with a small script: DuckDB reads registered Polars lazy and eager frames with external access off and the configuration locked.)
+- **Tables are read and written only in SQL cells.** Permissions and lineage therefore keep working through the existing SQL engine, and a
+  Python cell needs no library, no path and no storage credentials.
+- A job is one or more notebooks plus a schedule, set in the UI (see "Notebook jobs" below).
+- YAML pipelines and the `litebricks` SDK keep working for existing jobs, but get no new features and leave the main docs and templates.
+
+### Loading data: the user writes it in a notebook
+
+There is no special ingestion command or feature. The user decides what to load, how, and in which format:
+
+```python
+# %% [sql shop_mysql] orders
+# SELECT * FROM orders WHERE order_ts >= '2026-12-22'
+
+# %% [sql]
+# COPY (SELECT *, DATE '2026-12-22' AS ingestion_date FROM orders)
+#   TO '/Volumes/thanh_phat/raw/files/orders' (FORMAT parquet, PARTITION_BY (ingestion_date))
+```
+
+- The platform supplies two small pieces: a SQL cell can run on a saved **connection** (reusing today's connection code and its
+  `USE CONNECTION` check), and `COPY ... TO` can write into a volume the user may write to.
+- Parquet with `ingestion_date` is the example we show, not a rule. `CREATE TABLE ... AS SELECT` (Delta) works too.
+- Rerun safety is the notebook author's job; the example notebook shows how to replace one day's partition.
+- REST APIs: a Python cell can call one with a normal HTTP library. Storing API keys safely comes later.
+
+### Notebook jobs: notebook -> notebook, as in Databricks
+
+```
+load_orders ─────┐
+                 ├─► clean_orders ─► gold_sales
+load_customers ──┘
+```
+
+- Each task in a job is one notebook. In the UI the user adds a task, picks a notebook, and picks what it **depends on**. The job page draws the graph.
+- **Exists** in the job engine: dependencies, parallel tasks, retries, timeouts, cron, and skipping tasks after a failure. To build: notebooks as
+  tasks, the graph editor, a queue per task, and "repair run" (run again only the failed and skipped tasks).
+- Job parameters, including the scheduled run date, are available in every notebook of the run.
+- Notebooks pass data to each other through **tables**, not memory: each task runs in its own process, maybe on another worker.
+
+### Queues on one VM
+
+- Queues: `interactive` (open notebooks), `etl` (default for jobs) and `heavy`. Each task picks its queue in the UI.
+- Workers claim tasks from a table, send heartbeats, and only take what fits their CPU and RAM. A dead worker's task is requeued.
+- **The queue table lives in the existing SQLite metastore.** On one VM this avoids an extra service. Postgres is needed only when workers run
+  on other VMs, so it moves to "Later" together with them.
+- A requeued task can run twice, so writes must be safe to repeat: replace or `MERGE`, not a blind append.
+
+### Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| **M1** | **Queues and workers on one VM.** `litebricks worker`, routing, limits read from settings, waiting runs, requeue | 50 runs submitted at once all finish; killing a worker loses none |
+| **M2** | **My workspace, my database.** First sign-in creates the code folder **and** a catalog named after the user, with `raw`, `silver`, `gold`; sharing with `GRANT`; "My data" in the UI | a new user signs in and creates a table with no admin step; a second user cannot see it until it is shared |
+| **M3** | **Notebooks.** DuckDB and Polars cells, engine badges, shared results, SQL cells on a connection, `COPY` to a volume, `MERGE` | the demo's load from three databases and raw -> silver -> gold runs in notebooks, with no YAML and no `litebricks` import |
+| **M4** | **Notebook jobs.** Notebook -> notebook graph in the UI, schedule, queue per task, parameters, repair run, data checks, lineage per cell | the nightly demo job is created only by clicking in the UI; after one notebook fails, repair reruns only it and what follows |
+| **M5** | **Safe for a team.** Google Sign-In (accounts are already Gmail addresses), one container per task, backup and restore | a Python cell cannot read another user's files or any storage key |
+| **M6** | **Compute page and tuning.** Queue length, RAM per run, table compaction | results published at 1, 10 and 100 GB |
+| **M7** | **Azure demo.** One VM, a real storage account, managed identity, HTTPS | the runbook works on Azure from an empty server, deployed by CD |
+| Later | stored API keys, Postgres and worker VMs (P11), laptop client (P8), other clouds | |
+
+Until M5, notebooks run with the server's file access, so only trusted people may use a shared server.
+
+### CI/CD
+
+| When | What runs |
+|---|---|
+| Every pull request (**exists**) | backend tests, the same suite on Azurite, UI build, Docker end-to-end demo |
+| Added in M1 | lint, and a worker-crash test |
+| Added in M2 and M3 | browser tests: sign in, open my database, run a notebook |
+| Added in M1, started by hand | storage tests against a **real** Azure account, so M7 brings no surprises |
+| Added in M7 | the deploy workflow below |
+
+#### CD: the same way as `data-platform-dbtcore-ui`
+
+Reuse that repository's setup (its ADR 0014, `deploy.yml`, `render_prod_env.py`, `github-secrets.sh`, `vm-setup.sh`, `release.sh`), adapted to one image:
+
+1. CI passes on `main` -> the deploy workflow starts. It can also be run by hand for an older commit on `main`, which is the rollback.
+2. It writes the VM's `.env` from **GitHub secrets and variables** and checks it before touching the VM.
+3. It connects over SSH with a dedicated key and a pinned host key, and prepares the VM on the first run (Docker, firewall).
+4. It copies the sources, builds the image on the VM, starts the stack, and checks `https://<DOMAIN>/api/health`.
+
+Nothing deploys until the variable `PROD_DEPLOY_ENABLED` is `true`. No registry and no Azure login are needed in GitHub.
+
+| Name | Kind | Value |
+|---|---|---|
+| `PROD_VM_HOST`, `PROD_SSH_USER`, `PROD_SSH_PRIVATE_KEY`, `PROD_SSH_KNOWN_HOSTS` | secret | how GitHub reaches the VM |
+| `LITEBRICKS_SECRET_KEY` | secret | encrypts saved connection passwords; generated once, **back it up** |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secret | Google Sign-In (M5) |
+| `DOMAIN`, `ACME_EMAIL` | variable | public address and HTTPS certificate |
+| `LITEBRICKS_STORAGE_URI`, `AZURE_STORAGE_ACCOUNT_NAME` | variable | where the data lives; the VM's managed identity gives access, so there is no storage key |
+| `PROD_SSH_PORT` | variable | only if SSH is not on 22 |
+| `PROD_DEPLOY_ENABLED` | variable | the on/off switch |
+
+`infrastructure/prod/scripts/github-placeholders.sh` creates all of these with placeholder values and deploys switched off.
+
+To build in LiteBricks: a **single-VM** production compose file (only the multi-VM files exist), reading the secret key from the environment
+(today it is a file, `<home>/secret.key`), and a backup of the data volume before each release, because the SQLite metastore lives there.
+A deploy restarts the workers: a running task is requeued (M1), so deploy at a quiet time.

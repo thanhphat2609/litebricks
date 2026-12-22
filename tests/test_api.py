@@ -50,7 +50,8 @@ def test_token_lifecycle_and_expiry(client):
     assert client.post("/api/2.0/users", json={"name": "x"}, headers=h).status_code == 403
     # tokens are stored hashed
     assert client.rt.store.query("SELECT * FROM tokens WHERE token_hash LIKE 'lbt_%'") == []
-    tid = client.get("/api/2.0/tokens", headers=h).json()["tokens"][0]["id"]
+    # alice also has the expired token above: revoke the one that h uses
+    tid = next(t["id"] for t in client.get("/api/2.0/tokens", headers=h).json()["tokens"] if not t["expires_at"])
     assert client.delete(f"/api/2.0/tokens/{tid}", headers=h).status_code == 204
     assert client.get("/api/2.0/me", headers=h).status_code == 401
 
