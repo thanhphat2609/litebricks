@@ -245,6 +245,19 @@ jobs:
           docker compose exec -T litebricks litebricks backup /tmp/b
           docker compose exec -T litebricks sh -c 'tar tzf /tmp/b/*.tgz' | sort | tee files.txt
           grep -qx metastore.db files.txt && grep -qx secret.key files.txt
+      - name: A new master from the backup, as in the guide
+        working-directory: infrastructure/prod/multi-vm/master
+        run: |
+          TOKEN=$(docker compose exec -T litebricks cat /data/admin_token)
+          docker compose cp litebricks:/tmp/b "$RUNNER_TEMP/b"
+          docker compose down -v
+          mv "$RUNNER_TEMP"/b/*.tgz backup.tgz
+          sudo chown 10001 backup.tgz
+          docker compose run --rm -v "$PWD/backup.tgz:/backup.tgz:ro" litebricks restore /backup.tgz
+          docker compose up -d --wait --wait-timeout 180
+          curl -skf https://localhost/api/2.0/sql/statements -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/json' -d '{"statement": "SELECT n FROM main.default.moved"}' | tee answer.json
+          grep -q '\[\[42\]\]' answer.json
       - name: Container logs on failure
         if: failure()
         run: |

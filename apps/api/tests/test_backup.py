@@ -43,8 +43,10 @@ def test_backup_and_restore(rt, admin, tmp_path, new_metastore):
         p = new.principal("admin")
         assert new.sql.execute(p, "SELECT count(*) = max(n) + 1 FROM main.default.t").rows == [[True]]
         assert new.workspace.read(p, "Users/admin/a.nb.py")["content"].startswith("# %%")
+        restored = new.store.query_one("SELECT MAX(id) AS n, COUNT(*) AS c FROM audit_log")
         new.sql.execute(p, "INSERT INTO main.default.t SELECT -1")  # new rows get numbers that are not taken
-        assert new.catalog.list_audit(p, 1)[0]["id"] > rt.catalog.list_audit(admin, 1)[0]["id"] - 1
+        now = new.store.query_one("SELECT MAX(id) AS n, COUNT(*) AS c FROM audit_log")
+        assert now["c"] > restored["c"] and now["n"] > restored["n"]
         assert new.connections.box.decrypt(new.store.query_one("SELECT secret FROM connections")["secret"]) == "pw-1"
     finally:
         new.close()

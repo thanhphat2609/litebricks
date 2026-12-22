@@ -100,12 +100,19 @@ def test_from_one_vm_to_postgres(tmp_path, monkeypatch):
     monkeypatch.delenv("LITEBRICKS_METASTORE_URL")
     old = Runtime.open(tmp_path / "old")
     old.catalog.create_user("ann")
+    old.connections.box.encrypt("x")  # makes the key
     script(old, "Users/ann/a.py", "print(1)")
     p = old.principal("ann")
     old.jobs.create_job(p, "nightly", [T("a", "Users/ann/a.py")])
     file = backup.create(old.settings, tmp_path / "b")
     old.close()
     monkeypatch.setenv("LITEBRICKS_METASTORE_URL", url)
+    key = tmp_path / "vm.key"
+    key.write_text("another key")
+    monkeypatch.setenv("LITEBRICKS_SECRET_KEY_FILE", str(key))
+    with pytest.raises(BadRequest, match="not the key"):
+        backup.restore(file, load_settings(tmp_path / "new", create=False))
+    key.write_bytes((tmp_path / "old" / "secret.key").read_bytes())
     backup.restore(file, load_settings(tmp_path / "new", create=False))
     new = Runtime.open(tmp_path / "new")
     assert not (tmp_path / "new" / "metastore.db").exists()

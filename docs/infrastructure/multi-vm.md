@@ -119,15 +119,19 @@ Docker does not start a container that asks for more CPUs than the VM has. To ge
 | Remove a VM | `docker compose down` there: its tasks go back to the queue |
 | Update | the master first, then the workers. The new master adds what is missing to the tables |
 | Restart Postgres | just do it: workers wait up to 5 minutes to report a result, and nobody is taken for dead because Postgres was away. A SQL statement that runs at that moment can fail |
-| Back up | `docker compose exec litebricks litebricks backup /tmp/b`, then `docker compose cp`; see [Production](../operations/production.md) |
+| Back up | `docker compose exec litebricks litebricks backup /tmp/b`, then `docker compose cp litebricks:/tmp/b .`; see [Production](../operations/production.md) |
 
 ## From one VM to several
 
 A backup of a one-VM installation can be restored into Postgres, **if its tables are in Azure Blob** (not on the local disk) and the new installation uses the same `LITEBRICKS_STORAGE_URI`.
 
 1. Stop the old installation and make a backup.
-2. Take `secret.key` out of the backup file and use it in step 2 above.
-3. Before the first `up` of the master, restore. It refuses a database that is in use:
+2. Take `secret.key` out of the backup (`tar xzf backup.tgz secret.key`) and use it in step 2 above instead of a new one.
+3. Before the first `up` of the master, let the container read the file and restore. It refuses a database that is in use, and another key:
+
+```bash
+sudo chown 10001 backup.tgz
+```
 
 ```bash
 docker compose run --rm -v "$PWD/backup.tgz:/backup.tgz:ro" litebricks restore /backup.tgz

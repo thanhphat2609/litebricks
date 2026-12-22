@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import sqlite3
 import tarfile
 import tempfile
@@ -112,7 +113,11 @@ def restore(file: Path, s: Settings) -> dict:
     if home.exists() and any(home.iterdir()):
         raise BadRequest(f"{home} is not empty. Stop LiteBricks, move this folder away, and try again")
     home.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(file, "r:gz") as tar, tempfile.TemporaryDirectory(dir=home.parent) as tmp:
+    # next to the home, so that a failed try leaves the home empty; in a container that folder can be read-only
+    near = home.parent if os.access(home.parent, os.W_OK) else None
+    with tarfile.open(file, "r:gz") as tar, tempfile.TemporaryDirectory(dir=near) as tmp:
+        if s.secret_key_file:
+            _check_key(tar, s)
         tar.extract(DATABASE, tmp, filter="data")
         _check_database(Path(tmp) / DATABASE)
         if s.metastore_url:
@@ -120,11 +125,22 @@ def restore(file: Path, s: Settings) -> dict:
         tar.extractall(home, filter="data")
         (home / DATABASE).unlink()
         if not s.metastore_url:
-            (Path(tmp) / DATABASE).replace(home / DATABASE)
+            shutil.move(Path(tmp) / DATABASE, home / DATABASE)
+        if s.secret_key_file:
+            (home / KEYS[0]).unlink(missing_ok=True)  # the key is in that file
     for name in KEYS:
         if (home / name).is_file():
             (home / name).chmod(0o600)
     return info
+
+
+def _check_key(tar: tarfile.TarFile, s: Settings) -> None:
+    """With a key file of its own, an installation can read the saved passwords only if it is the key of the backup."""
+    if KEYS[0] not in tar.getnames():
+        return
+    here = s.secret_key_path.read_bytes().strip() if s.secret_key_path.is_file() else b""
+    if tar.extractfile(KEYS[0]).read().strip() != here:
+        raise BadRequest(f"{s.secret_key_path} is not the key of this backup. Put the backup's {KEYS[0]} there first")
 
 
 def _check_database(file: Path) -> None:
