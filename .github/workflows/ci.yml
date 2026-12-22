@@ -17,6 +17,8 @@ jobs:
       - run: python3 scripts/check_structure.py
       - name: ruff (lint + format)
         run: pipx install ruff==0.17.6 && make lint-api
+      - name: shellcheck (deploy scripts)
+        run: shellcheck infrastructure/prod/scripts/*.sh infrastructure/prod/scripts/ci/gh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -263,3 +265,73 @@ jobs:
         run: |
           docker ps -a
           for c in $(docker ps -aq); do docker inspect -f '== {{.Name}}' $c; docker logs --tail 80 $c 2>&1; done
+
+  deploy:
+    # The real deploy script against this runner: over SSH, as the master and (through the master) as a worker.
+    runs-on: ubuntu-latest
+    env:
+      SCRIPTS: infrastructure/prod/scripts
+    steps:
+      - uses: actions/checkout@v4
+      - name: This runner as a VM with SSH, and the storage
+        run: |
+          IP=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+          echo "IP=$IP" >> "$GITHUB_ENV"
+          sudo apt-get update -q && sudo apt-get install -y -q openssh-server
+          sudo systemctl start ssh
+          sudo chmod go-w "$HOME"
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/key"
+          install -d -m 700 ~/.ssh && cat "$RUNNER_TEMP/key.pub" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+          docker run -d --name azurite -p "$IP:10000:10000" mcr.microsoft.com/azure-storage/azurite:3.35.0 \
+            azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+      - name: Secrets and variables, with the script of the guide and a stand-in for GitHub
+        run: |
+          export PATH="$PWD/$SCRIPTS/ci:$PATH" FAKE_GITHUB="$RUNNER_TEMP/github"
+          echo "FAKE_GITHUB=$FAKE_GITHUB" >> "$GITHUB_ENV"
+          bash $SCRIPTS/github-secrets.sh --host 127.0.0.1 --workers "$IP" --domain localhost --email ci@localhost \
+            --storage-account devaccount --key "$RUNNER_TEMP/key" --user "$USER" --repo a/b --new-keys
+          azurite=$(grep '^AZURE_STORAGE_CONNECTION_STRING=' infrastructure/non-prod/.env.example | cut -d= -f2-)
+          printf '%s' "${azurite/azurite:10000/$IP:10000}" | gh secret set AZURE_STORAGE_CONNECTION_STRING
+          printf placeholder | gh secret set GOOGLE_CLIENT_ID
+          gh variable set AZURE_STORAGE_ACCOUNT_NAME placeholder
+          gh variable set LITEBRICKS_STORAGE_URI az://litebricks
+          for size in LB_NOTEBOOK_CPUS LB_ETL_CPUS LB_HEAVY_CPUS LB_PYTHON_CPUS; do gh variable set $size 1; done
+          cat > "$RUNNER_TEMP/run.sh" <<'EOF'
+          gh=infrastructure/prod/scripts/ci/gh
+          SECRETS_JSON=$($gh json secret) VARS_JSON=$($gh json variable) SHA=$1 bash infrastructure/prod/scripts/deploy.sh
+          EOF
+      - name: Placeholders do not deploy
+        run: |
+          bash $SCRIPTS/github-placeholders.sh --dry-run | awk '{print $2}' | jq -Rnc '[inputs | capture("(?<key>[^=]+)=(?<value>.*)")] | from_entries' > all.json
+          ! SECRETS_JSON=$(cat all.json) VARS_JSON='{}' SHA=x bash $SCRIPTS/deploy.sh 2> problems.txt || exit 1
+          cat problems.txt && grep -q 'POSTGRES_PASSWORD is not set' problems.txt
+      - name: First deploy, on an empty VM
+        run: bash "$RUNNER_TEMP/run.sh" "$GITHUB_SHA"
+      - name: It works, and the VM is set up
+        run: |
+          curl -skf https://localhost/api/health && echo
+          systemctl is-active litebricks-firewall.service litebricks-backup.timer
+          sudo iptables -S INPUT | grep lb-sandbox
+          sudo ufw status | grep -E '^443/tcp'
+          sudo stat -c '%a %u %n' /etc/litebricks/secret.key /opt/litebricks/prod/multi-vm/*/.env | tee modes.txt
+          grep -q '^400 10001 .*secret.key' modes.txt
+          test "$(grep -c '^600 .*/.env$' modes.txt)" = 2
+      - name: Second deploy, a newer version
+        run: |
+          docker tag "litebricks:$GITHUB_SHA" litebricks:next
+          bash "$RUNNER_TEMP/run.sh" next
+          curl -skf https://localhost/api/health && echo
+          test "$(docker inspect -f '{{.Config.Image}}' litebricks-worker-worker-etl-1)" = litebricks:next
+          sudo ls /var/backups/litebricks | tee backups.txt
+          test "$(wc -l < backups.txt)" = 1      # the first deploy had nothing to back up
+      - name: Another secret key is refused
+        run: |
+          openssl rand -base64 32 | tr '+/' '-_' > "$FAKE_GITHUB/secret/LITEBRICKS_SECRET_KEY"
+          ! bash "$RUNNER_TEMP/run.sh" next > out.txt 2>&1 || exit 1
+          grep 'is not the key on master' out.txt
+          curl -skf https://localhost/api/health
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          docker ps -a
+          for c in $(docker ps -aq); do docker inspect -f '== {{.Name}}' "$c"; docker logs --tail 60 "$c" 2>&1; done

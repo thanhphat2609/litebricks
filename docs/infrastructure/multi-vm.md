@@ -35,6 +35,8 @@ flowchart LR
 3. The worker copies the notebook from Azure Blob, runs it, and writes the tables to Azure Blob. Its log is copied every few seconds, so you can read it in the web app while the task runs.
 4. The worker says "I am alive" every few seconds. After 30 seconds of silence another worker runs the task **from the start**, so writes must be safe to repeat.
 
+**[Deploy from GitHub](deploy.md) does the steps below for you.** They are here to understand it, or to do it by hand.
+
 ## What you need
 
 | | |

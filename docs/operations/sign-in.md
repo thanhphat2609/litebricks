@@ -26,6 +26,8 @@ In the [Google Cloud console](https://console.cloud.google.com/auth/clients), in
 The server does not start when one of them is missing. Also set `LITEBRICKS_SANDBOX=docker` (the non-prod stack does this already):
 without it, one person's Python cells can read another person's files.
 
+With the [deploy from GitHub](../infrastructure/deploy.md) you only fill in the client ID, the secret and the email addresses there. Until then the server uses the admin token.
+
 ## What happens
 
 The first time, a person is asked "What should we call you?" and gets their code folder and database. A session lasts 12 hours.

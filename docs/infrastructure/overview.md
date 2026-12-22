@@ -15,7 +15,9 @@ infrastructure/
     master/                    web app, API, scheduler, notebooks, Postgres, Caddy (HTTPS): docker-compose.yml, Caddyfile, .env.example
     worker/                    one container per queue: docker-compose.yml, .env.example
     verify.py                  CI: kills one of two workers during a job
-  prod/scripts/                sandbox-firewall.sh (every VM), github-placeholders.sh
+  prod/scripts/                on GitHub: deploy.sh, render_env.py; on a VM: vm-setup.sh, release.sh, backup.sh, check-workers.sh,
+                               sandbox-firewall.sh; by hand: github-placeholders.sh, github-secrets.sh
+  prod/systemd/                the firewall after a reboot, the backup every night
   scripts/gen_queues.py        optional: sizes one worker per queue from the machine's CPU/RAM/disk
 ```
 
@@ -56,7 +58,7 @@ Parallel tasks per queue = workers x concurrency (`LB_*_CONCURRENCY`). The scrip
 
 ## Prod
 
-Production is a master VM and one or more worker VMs. The steps are in [Many VMs](multi-vm.md), the state of things in [Production](../operations/production.md).
+Production is a master VM and one or more worker VMs. GitHub [deploys](deploy.md) them. How it works is in [Many VMs](multi-vm.md), the state of things in [Production](../operations/production.md).
 
 ## Queues sized from the machine (optional)
 

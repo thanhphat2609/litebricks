@@ -13,6 +13,6 @@ A small, Databricks-like platform (not a library) on one VM, or a master VM and 
 - The metastore is SQLite or Postgres (`catalog/store.py`). Write SQL that works on both: `ON CONFLICT`, no `INSERT OR ...`, no `MAX(a, b)`; `store.now()` for times that processes compare. Test with `make test-postgres`.
 - Files go through `storage.py` and `filestore.py`, so they work on local disk and on Azure Blob. Test both: `make test` and `make test-azure`.
 - Colours only in `apps/web/src/styles/tokens.css`. Fields next to each other line up. See `docs/design/design-system.md`.
-- No secrets in code, logs or commits. Placeholders only; `PROD_DEPLOY_ENABLED` stays `false` until milestone 8.
+- No secrets in code, logs or commits. Placeholders only; only the user sets `PROD_DEPLOY_ENABLED` to `true`.
 - Say what is not tested (real Azure, prod files). Write docs in plain words; many readers do not have English as their first language.
 - Milestones are built one at a time, each with its own green pull request.
