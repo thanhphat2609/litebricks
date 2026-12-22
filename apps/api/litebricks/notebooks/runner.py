@@ -21,6 +21,7 @@ import polars as pl
 
 from ..engine.sql import Ctx, Frame, QueryResult
 from ..errors import BadRequest, LiteBricksError
+from ..jobs.memory import peak
 from ..sandbox.child import table_of
 from ..sandbox.client import Died, Sandbox, Stopped
 from .format import Cell
@@ -86,6 +87,7 @@ class NotebookRunner:
         self.sandbox: Sandbox | None = None  # started by the first Python cell
         self.results: dict[str, pl.DataFrame] = {}  # results of SQL cells that Python does not have yet
         self.frames: set[str] = set()  # names of the frames in Python
+        self.python_memory: int | None = None  # the most that Python used, in bytes
         self.on_check: Callable[[str, int], None] = lambda name, bad_rows: None
         self.sources: dict[str, list[str]] = {}  # variable -> tables its data came from (for lineage)
 
@@ -178,6 +180,7 @@ class NotebookRunner:
             self.results, self.frames, self.sources = {}, set(), {}
             raise CellError(str(e)) from None
         self.frames, self.params = set(r["frames"]), r["params"]
+        self.python_memory = r["memory"] or self.python_memory
         self._track(source, r["changed"])
         if r["error"]:
             raise CellError(r["error"])
@@ -244,6 +247,9 @@ def main(path: str) -> int:
             print(f"\nCell {no} failed:\n{e}", flush=True)
             runner.close()
             return 1
+        finally:
+            if run_id:
+                rt.jobs.queue.note_memory(run_id, task, peak(), runner.python_memory)
     runner.close()
     rt.close()
     return 0

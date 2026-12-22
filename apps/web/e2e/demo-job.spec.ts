@@ -103,6 +103,11 @@ test("the nightly demo job is made by clicking; repair runs only what failed", a
   await expect(page.locator("tr", { hasText: "no_negative_revenue" })).toContainText("SUCCESS");
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/repaired.png`, fullPage: true });
 
+  await expect(node(page, "clean_customers")).toContainText(/SQL .*B · Python .*B/); // the memory of both engines
+  await page.goto("/compute");
+  await expect(page.locator("tr", { hasText: "clean_customers" })).toContainText("nightly_sales");
+  await expect(page.locator("tr", { hasText: "on average" })).toContainText("etl");
+
   await runSql(page, "SELECT sum(revenue) AS total FROM gold.daily_sales");
   await expect(page.locator(".grid tbody td").last()).toHaveText("30");
 });

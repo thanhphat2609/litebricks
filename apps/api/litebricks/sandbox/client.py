@@ -178,12 +178,13 @@ class Sandbox:
         """Run a cell. ``frames`` are new results of SQL cells; each one is dropped here once it is over there."""
         answer = self._ask({"do": "run", "source": source}, emit, frames)
         names = [str(x) for x in answer.get("frames") or []]
-        params = answer.get("params")
+        params, memory = answer.get("params"), answer.get("memory")
         return {
             "error": str(answer["error"]) if answer.get("error") else None,
             "frames": names,
             "changed": [x for x in names if x in (answer.get("changed") or [])],
             "params": params if isinstance(params, dict) else {},
+            "memory": memory if isinstance(memory, int) and 0 < memory < 2**50 else None,
         }
 
     def fetch(self, name: str) -> pl.DataFrame:

@@ -127,3 +127,16 @@ table.grid td.num {
   background: var(--warn-note);
   font-size: 12.5px;
 }
+.scroll-x {
+  overflow-x: auto;
+}
+/* "3 of 4" or "5 GB of 15 GB" with a bar next to it */
+.load {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.load meter {
+  width: 90px;
+  height: 14px;
+}

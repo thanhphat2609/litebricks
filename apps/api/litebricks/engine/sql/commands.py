@@ -108,7 +108,9 @@ class TableCommands:
     def _cmd_optimize(self, p, ctx, name):
         fn = self._qualify(name, ctx, 3, "table")
         m = self.tables.optimize(p, fn)
-        return QueryResult(statement_type="OPTIMIZE", message=f"Optimized {fn}: {m}")
+        before, after = m["files_removed"], m["files_added"]
+        done = f"{before} small files became {after}" if before else "its files already have a good size"
+        return QueryResult(statement_type="OPTIMIZE", message=f"Optimized {fn}: {done}")
 
     def _cmd_vacuum(self, p, ctx, name, hours, dry):
         fn = self._qualify(name, ctx, 3, "table")

@@ -7,7 +7,7 @@ A small, Databricks-like platform (not a library) on one VM: FastAPI + DuckDB + 
 - **Small files** (CI: `scripts/check_structure.py`): lines at most 120 characters, app files at most 300 lines, tests at most 400. Split by what the parts do. Run `make format` and `make lint`.
 - Keep it simple for users: they write notebooks, no YAML and no `litebricks` import. Show which engine runs (DuckDB or Polars). No special feature for loading data.
 - User Python never runs in a process that has the metastore or a storage key: only in `sandbox/child.py`, over the pipe. Treat what comes back as data from a stranger, and never use pickle there. Test with `LITEBRICKS_TEST_DOCKER=1`.
-- Tables are read and written only through the SQL engine (`engine/sql/`) and `engine/tables.py`; that is where permissions and lineage are. `engine/sql/binder.py` checks every name; never pass user SQL to DuckDB without it.
+- Tables are read and written only through the SQL engine (`engine/sql/`) and `engine/tables.py`; that is where permissions and lineage are. `engine/sql/binder.py` checks every name; never pass user SQL to DuckDB without it. Rows on their way into a table stay a stream (`engine/stream.py`): do not load a whole result.
 - `catalog/service.py`, `jobs/service.py`, `jobs/queue.py` and `engine/sql/service.py` join small parts into one class. Put new methods in the fitting part.
 - Every change of a task's state is one transaction in `jobs/queue.py` or `jobs/leases.py`. Results count only from the worker that holds the lease. A task can run twice.
 - Files go through `storage.py` and `filestore.py`, so they work on local disk and on Azure Blob. Test both: `make test` and `make test-azure`.

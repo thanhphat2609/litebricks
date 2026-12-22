@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from croniter import croniter
 
 from ..catalog.models import Principal
+from ..engine.sql.query import clean_spill
 from ..errors import BadRequest, Conflict
 from ..sandbox.docker import prepare
 from .checks import JobChecks
@@ -68,6 +69,7 @@ class JobService(JobChecks, JobDefinitions, JobRuns):
         separate.
         """
         if self._upkeep is None:
+            clean_spill(self.settings.home)
             self._stop.clear()
             self._upkeep = threading.Thread(
                 target=self._upkeep_loop, args=(tick_seconds, scheduler), name="lb-upkeep", daemon=True

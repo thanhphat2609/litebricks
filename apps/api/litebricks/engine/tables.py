@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING, Any
 import polars as pl
 import pyarrow as pa
 import pyarrow.dataset as pads
-from deltalake import DeltaTable, write_deltalake
+from deltalake import DeltaTable
 
 from ..catalog.models import Principal, TableInfo
 from ..errors import AlreadyExists, BadRequest, NotFound
 from .arrow import _normalize_schema, sql_type, to_arrow
+from .compaction import Compaction, small_files
+from .stream import Stream
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
@@ -22,7 +24,7 @@ if TYPE_CHECKING:
 WRITE_MODES = ("append", "overwrite", "error", "ignore")
 
 
-class TableService:
+class TableService(Compaction):
     def __init__(self, rt: Runtime):
         self.rt = rt
         self.catalog = rt.catalog
@@ -135,7 +137,7 @@ class TableService:
         if mode not in WRITE_MODES:
             raise BadRequest(f"mode must be one of {WRITE_MODES}")
         fn = self._norm(full_name)
-        table = to_arrow(data)
+        stream = data if isinstance(data, Stream) else Stream(to_arrow(data).to_reader())
         c, s, _ = fn.split(".")
         ev = self.catalog.authz(p)
         exists = (
@@ -153,29 +155,33 @@ class TableService:
             if mode == "ignore":
                 return {"rows": 0, "version": self.open_delta(info).version(), "created": False}
             try:
-                write_deltalake(
+                stream.write(
                     self._path(info),
-                    table,
                     mode="overwrite" if mode == "overwrite" else "append",
                     schema_mode="overwrite" if (mode == "overwrite" and overwrite_schema) else None,
                     storage_options=self._opts,
                 )
             except Exception as e:  # noqa: BLE001
-                raise BadRequest(f"Write to '{fn}' failed: {e}") from None
+                raise stream.error or BadRequest(f"Write to '{fn}' failed: {e}") from None
         else:
             info = self.catalog.register_table(p, fn, "MANAGED", comment=comment)
             created = True
             try:
-                write_deltalake(info.storage_location, table, mode="error", storage_options=self._opts)
-            except Exception as e:  # noqa: BLE001
+                stream.write(info.storage_location, mode="error", storage_options=self._opts)
+            except BaseException as e:
                 self.catalog.unregister_table(Principal.system(), fn)
                 self.rt.settings.storage.rm_managed(info.storage_location)
+                if stream.error or not isinstance(e, Exception):
+                    raise
                 raise BadRequest(f"Creating '{fn}' failed: {e}") from None
         self.catalog.touch_table(fn)
         if sources or entity_type == "JOB":  # a job's write is always recorded for the run lineage view
             self.store.add_lineage(sources, fn, entity_type, entity_id)
-        self.store.audit(p.name, "WRITE_TABLE", fn, detail={"mode": mode, "rows": table.num_rows})
-        return {"rows": table.num_rows, "version": self.open_delta(info).version(), "created": created}
+        self.store.audit(p.name, "WRITE_TABLE", fn, detail={"mode": mode, "rows": stream.rows})
+        dt = self.open_delta(info)
+        written = {"rows": stream.rows, "version": dt.version(), "created": created}
+        self.after_write(p, fn, dt)
+        return written
 
     # ------------------------------------------------------------------ read
     def scan(self, p: Principal, full_name: str, version: int | str | None = None) -> pl.LazyFrame:
@@ -213,6 +219,7 @@ class TableService:
             ],
             "version": dt.version(),
             "num_files": len(sizes),
+            "small_files": small_files(dt),
             "size_bytes": int(sum(sizes)),
             "partition_columns": list(meta.partition_columns),
             "properties": dict(meta.configuration),
@@ -268,20 +275,6 @@ class TableService:
         self.catalog.touch_table(info.full_name)
         self.store.audit(p.name, "RESTORE_TABLE", info.full_name, detail={"to": str(version)})
         return {"version": dt.version()}
-
-    def optimize(self, p: Principal, full_name: str) -> dict:
-        info = self._modify_access(p, self._norm(full_name))
-        m = self.open_delta(info).optimize.compact()
-        self.store.audit(p.name, "OPTIMIZE", info.full_name)
-        return {k: v for k, v in m.items() if isinstance(v, (int, float))}
-
-    def vacuum(self, p: Principal, full_name: str, retention_hours: int = 168, dry_run: bool = False) -> dict:
-        info = self._modify_access(p, self._norm(full_name))
-        files = self.open_delta(info).vacuum(
-            retention_hours=retention_hours, dry_run=dry_run, enforce_retention_duration=True
-        )
-        self.store.audit(p.name, "VACUUM", info.full_name, detail={"files": len(files), "dry_run": dry_run})
-        return {"files": len(files), "dry_run": dry_run}
 
 
 def _parse_ts(value: str) -> datetime:

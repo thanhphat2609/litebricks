@@ -1,6 +1,6 @@
 # Roadmap
 
-Simple, notebook-first, on Azure. Milestones 1 to 5 are done. The [first plan](research/first-plan.md) is kept as history.
+Simple, notebook-first, on Azure. Milestones 1 to 6 are done. The [first plan](research/first-plan.md) is kept as history.
 
 ## Principles
 
@@ -21,8 +21,8 @@ Simple, notebook-first, on Azure. Milestones 1 to 5 are done. The [first plan](r
 | UI round (done) | Home page, one menu item for jobs and runs, times in words, lineage graph, small first load, phone menu | browser tests in CI |
 | Structure (done) | `apps/api`, `apps/web`, small files, this docs folder, a structure check in CI | `make lint` passes |
 | **M5** (done) | **Safe for a team.** Google Sign-In, one container per notebook and task for Python, backup and restore | a Python cell cannot read another user's files or any storage key |
-| **M6** (next) | **Compute page and tuning.** Queue length, RAM per run, table compaction | results published at 1, 10 and 100 GB |
-| **M7** | **Azure demo.** One VM, a real storage account, managed identity, HTTPS, deployed by CD | the runbook works on Azure from an empty server |
+| **M6** (done) | **Compute page and tuning.** Queue length and waiting time, memory per task, tables written as a stream, automatic compaction | [results published](operations/benchmark.md) at 1, 10 and 100 GB |
+| **M7** (next) | **Azure demo.** One VM, a real storage account, managed identity, HTTPS, deployed by CD | the runbook works on Azure from an empty server |
 | Later | stored API keys, Postgres and [worker VMs](infrastructure/multi-vm.md), a laptop client, other clouds | |
 
 ## What CI runs

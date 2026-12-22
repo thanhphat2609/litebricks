@@ -21,6 +21,7 @@ from typing import Any
 import polars as pl
 import pyarrow as pa
 
+from ..jobs.memory import peak
 from ..values import json_safe
 from .wire import Closed, receive, receive_frame, send, send_frame
 
@@ -160,6 +161,7 @@ class Child:
                 **result,
                 "frames": frames,
                 "changed": [k for k in frames if before.get(k) is not self.vars[k]],
+                "memory": peak(),
                 "params": {str(k): v for k, v in params.items()} if isinstance(params, dict) else {},
             }
         )

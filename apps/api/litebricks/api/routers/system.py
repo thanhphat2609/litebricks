@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query
 
 from ... import __version__
 from ...catalog.models import Principal
+from ...jobs.memory import machine
 from ...notebooks.service import QUEUE as NOTEBOOK_QUEUE
 from ...runtime import Runtime
 from ..deps import current_principal, get_rt
@@ -63,6 +64,8 @@ def compute(p: Principal = Depends(current_principal), rt: Runtime = Depends(get
         "execution": s.execution,
         "default_queue": s.default_queue,
         **status,
+        "machine": machine(),
+        "heaviest": rt.jobs.queue.heaviest(None if p.is_admin else list(p.names)),
         "active_runs": len([r for r in rt.jobs.list_runs(p, None, 200) if r["status"] in ("PENDING", "RUNNING")]),
         "data_home": str(s.home) if p.is_admin else None,
     }

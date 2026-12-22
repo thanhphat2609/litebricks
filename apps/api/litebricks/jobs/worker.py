@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from ..catalog.store import utcnow
 from ..notebooks.format import is_notebook, parse
 from ..notebooks.runner import engine_of
+from .memory import peak
 from .pipeline import sha as content_sha
 from .process import kill_tree, popen, task_env, worker_id
 from .queue_schema import Claim
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("litebricks.worker")
 POLL_SECONDS = 0.5
+MEMORY_SECONDS = 2.0
 CHECK_SECONDS = 1.0
 Outcome = tuple[str, int | None, str | None]  # status, exit code, message
 
@@ -212,12 +214,18 @@ class Worker:
                 [sys.executable, "-u", *module, str(script)], cwd=str(script.parent), env=self._env(claim), stdout=out
             )
             deadline = time.monotonic() + claim.timeout if claim.timeout else None
+            most = noted = 0
+            next_note = 0.0
             while True:
                 try:
                     code = proc.wait(timeout=0.25)
                     break
                 except subprocess.TimeoutExpired:
                     pass
+                most = max(most, peak(proc.pid) or 0)  # from here, so it is known even when the task is killed
+                if most > noted and time.monotonic() >= next_note:
+                    next_note, noted = time.monotonic() + MEMORY_SECONDS, most
+                    self.queue.note_memory(claim.run["id"], claim.key, sql=most)
                 if ev.is_set():
                     kill_tree(proc)
                     why = self._why.get(claim.lease, "canceled")
@@ -232,6 +240,8 @@ class Worker:
                     kill_tree(proc)
                     out.write(f"\n[litebricks] timed out after {claim.timeout}s\n".encode())
                     return "TIMED_OUT", None, f"Timed out after {claim.timeout}s"
+            if most > noted:
+                self.queue.note_memory(claim.run["id"], claim.key, sql=most)
             if code == 0:
                 return "SUCCESS", 0, None
             if code == -getattr(signal, "SIGKILL", 9):

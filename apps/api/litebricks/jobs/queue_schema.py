@@ -32,6 +32,9 @@ TASK_COLUMNS = {
     "heartbeat_at": "REAL",
     "lost_workers": "INTEGER NOT NULL DEFAULT 0",
     "engines": "TEXT",
+    "wait_seconds": "REAL",  # from being ready to run until a worker took it
+    "sql_memory": "INTEGER",  # most bytes used by the process with DuckDB
+    "python_memory": "INTEGER",  # and by the one with Polars
 }
 RUN_COLUMNS = {
     "definition": "TEXT",

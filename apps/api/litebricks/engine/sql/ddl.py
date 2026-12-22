@@ -41,17 +41,17 @@ class Ddl:
         if exists and if_not_exists:
             return QueryResult(statement_type="CREATE_TABLE", message=f"Table {fn} already exists")
         if isinstance(body, (exp.Query, exp.Values)):  # CTAS
-            data, sources = self._select_arrow(p, body, ctx)
-            info = self.tables.write(
-                p,
-                fn,
-                data,
-                mode="overwrite" if replace else "error",
-                overwrite_schema=True,
-                sources=sources,
-                entity_type=etype,
-                entity_id=eid or qid,
-            )
+            with self._stream(p, body, ctx) as (data, sources):
+                info = self.tables.write(
+                    p,
+                    fn,
+                    data,
+                    mode="overwrite" if replace else "error",
+                    overwrite_schema=True,
+                    sources=sources,
+                    entity_type=etype,
+                    entity_id=eid or qid,
+                )
             return QueryResult(
                 statement_type="CREATE_TABLE_AS_SELECT",
                 rows_affected=info["rows"],

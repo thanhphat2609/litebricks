@@ -32,8 +32,10 @@ export const fmtBytes = (n: number | null | undefined) => {
     v /= 1024;
     i++;
   }
-  return `${v.toFixed(i ? 1 : 0)} ${u[i]}`;
+  return `${v.toFixed(i && v < 100 ? 1 : 0)} ${u[i]}`;
 };
+export const fmtSeconds = (s: number) =>
+  s < 1 ? "under 1s" : s < 60 ? `${Math.round(s)}s` : `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
 export const fmtDuration = (a: string | null, b: string | null) => {
   if (!a) return "—";
   const ms = (b ? new Date(b).getTime() : Date.now()) - new Date(a).getTime();

@@ -4,7 +4,7 @@ import { api, Run, TaskRun } from "../../api";
 import Graph from "../../components/Graph";
 import Icon from "../../components/Icon";
 import { Badge, errMsg, ErrorBox, fmtDuration, KeyValues, Time, useAsync } from "../../components/ui";
-import { ACTIVE, Engines, fileLabel, triggerLabel } from "./shared";
+import { ACTIVE, Engines, fileLabel, TaskMemory, triggerLabel } from "./shared";
 import { Name } from "./TaskBox";
 
 const bad = (t: TaskRun) => t.checks.filter((c) => c.bad_rows > 0).length;
@@ -144,7 +144,7 @@ export default function RunDetailPage() {
           <h3>Tasks</h3>
           <Graph
             tasks={nodes}
-            height={108}
+            height={126}
             selected={task}
             onSelect={pick}
             statusOf={(k) => byKey[k]?.status}
@@ -161,6 +161,7 @@ export default function RunDetailPage() {
                     </small>
                   </div>
                   <Engines names={t.engines} />
+                  <TaskMemory task={t} />
                   {t.checks.length > 0 && (
                     <small className={bad(t) ? "bad-text" : "ok-text"}>
                       {t.checks.length - bad(t)} of {t.checks.length} checks passed

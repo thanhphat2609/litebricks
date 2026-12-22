@@ -161,6 +161,7 @@ jobs:
           compute() { curl -fs -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/2.0/compute; }
           compute | python3 -m json.tool
           compute | python3 -c "import json,sys; q={x['name']: x['slots'] for x in json.load(sys.stdin)['queues']}; assert all(q.values()), q"
+          compute | python3 -c "import json,sys; h=json.load(sys.stdin)['heaviest']; print(h); assert any(t['python_memory'] for t in h), 'no memory from the containers'"
           docker kill "$(docker compose ps -q worker-heavy)"
           docker compose up -d worker-heavy
           sleep 45

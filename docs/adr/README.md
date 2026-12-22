@@ -11,6 +11,7 @@ Short records of decisions that are costly to change. Add one when you choose be
 | [0005](0005-deploy-over-ssh-from-github-actions.md) | Deploy over SSH from GitHub Actions |
 | [0006](0006-repository-structure.md) | Repository structure |
 | [0007](0007-python-cells-in-containers.md) | Python cells run in containers of their own |
+| [0008](0008-writes-as-a-stream-and-compaction.md) | Tables are written as a stream and compacted after the write |
 
 ```
 # NNNN Title

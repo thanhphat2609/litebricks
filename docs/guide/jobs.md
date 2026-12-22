@@ -5,7 +5,7 @@ Tasks that do not wait for each other run at the same time. Everything is set in
 
 ![A job: its graph, schedule and runs](../images/ui-job.png)
 
-- **Run page:** the graph with status, engines and data checks, and a log of every cell with its result.
+- **Run page:** the graph with status, engines, **the most memory each task used** (SQL and Python apart) and data checks, and a log of every cell with its result.
 - **Repair run** runs only the failed and skipped tasks of a run again, with the same parameters.
 - **Run with parameters:** change `run_date` to load an old day again.
 - **Lineage** (Catalog > a table > Lineage) shows which notebook and cell wrote a table.
@@ -18,7 +18,16 @@ Tasks that do not wait for each other run at the same time. Everything is set in
 
 Each task waits in a **queue** (`etl` by default, `heavy` for big ones; choose it per task) until a worker of that queue has a free slot.
 Runs over the job's *max concurrent runs* wait their turn. If a worker dies, its task is queued again after 30 seconds, so **writes must be safe to repeat**
-(replace or `MERGE`, not only append). Open notebooks use their own queue, `interactive`. **Compute** shows the queues and workers.
+(replace or `MERGE`, not only append). Open notebooks use their own queue, `interactive`. **Compute** shows for each queue how many tasks run and wait and how long they waited in the last day, how much memory the machine has left, and which tasks used the most.
+
+![Compute: queues, memory and workers](../images/ui-compute.png)
+
+| You see | What to do |
+|---|---|
+| Tasks wait long, and memory is free | more tasks at once or another worker for that queue |
+| Tasks wait long, and memory is full | move the big ones to `heavy`, or start them at another time |
+| One task uses far more than the others | `heavy`, and select fewer columns or days |
+
 Limits are in [Settings](../operations/settings.md).
 
 ## Older way: YAML pipelines

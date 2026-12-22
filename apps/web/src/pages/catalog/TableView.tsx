@@ -16,6 +16,7 @@ import {
   Tabs,
   useAsync,
 } from "../../components/ui";
+import Files from "./Files";
 import Lineage from "./Lineage";
 import { Columns, History, Sample } from "./TableTabs";
 
@@ -89,7 +90,10 @@ export default function TableView({
                 ["Type", d.table_type],
                 ["Location", d.storage_location && <code>{d.storage_location}</code>],
                 ["Delta version", d.version],
-                ["Files", d.num_files],
+                [
+                  "Files",
+                  <Files key="files" name={name} total={d.num_files} small={d.small_files ?? 0} onDone={t.reload} />,
+                ],
                 ["Size", fmtBytes(d.size_bytes)],
                 ["Created", fmtTime(d.created_at)],
                 ["Updated", fmtTime(d.updated_at)],

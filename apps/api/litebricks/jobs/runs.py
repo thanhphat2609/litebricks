@@ -115,6 +115,9 @@ class JobRuns:
                         "worker",
                         "queue",
                         "engines",
+                        "wait_seconds",
+                        "sql_memory",
+                        "python_memory",
                     )
                 }
                 | {"checks": checks.get(t["task_key"], [])}

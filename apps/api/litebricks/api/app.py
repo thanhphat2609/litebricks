@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import __version__
 from ..errors import LiteBricksError
 from ..runtime import Runtime
-from .routers import files, jobs, notebooks, sql, system, uc, users, workspace
+from .routers import files, jobs, notebooks, sql, system, tables, uc, users, workspace
 
 log = logging.getLogger("litebricks")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "ui" / "static"
@@ -69,7 +69,7 @@ def create_app(rt: Runtime, run_scheduler: bool = True) -> FastAPI:
         log.exception("Unhandled error")
         return JSONResponse(status_code=500, content={"error_code": "INTERNAL_ERROR", "message": str(e)})
 
-    for r in (uc, sql, jobs, workspace, files, users, system, notebooks):
+    for r in (uc, tables, sql, jobs, workspace, files, users, system, notebooks):
         app.include_router(r.router)
 
     index = STATIC_DIR / "index.html"
