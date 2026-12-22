@@ -20,13 +20,15 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 
 | File | What it does |
 |---|---|
-| `__main__.py` | The `litebricks` command: serve, worker, token, init |
+| `__main__.py` | The `litebricks` command: serve, worker, token, backup, restore, init |
+| `backup.py` | `litebricks backup` and `restore`: the data folder as one file |
 | `config.py` | Runtime configuration and on-disk layout |
 | `errors.py` | Exception hierarchy. Each carries an HTTP status so the API layer can map it directly |
 | `filestore.py` | File trees (workspace, run logs, volumes) on local disk or in Azure Blob, behind one small interface |
 | `runtime.py` | Composition root: builds every service from a Settings object |
 | `sdk.py` | The API job scripts use:  `import litebricks as lb` |
 | `storage.py` | Where Delta table data lives: local disk (default) or Azure Blob Storage (`az://container/prefix`) |
+| `values.py` | Values as JSON, for pages and logs |
 
 ### Server
 
@@ -53,6 +55,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | File | What it does |
 |---|---|
 | `catalog/accounts.py` | Email sign-in (demo mode): one email address = one account; the display name becomes the storage name |
+| `catalog/google.py` | Google Sign-In: to Google and back, and the checks of its answer |
 | `catalog/containers.py` | Catalogs and schemas |
 | `catalog/grants.py` | Who may do what: grants, sharing and owners |
 | `catalog/models.py` | The records of the catalog as small data classes |
@@ -123,6 +126,15 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `notebooks/runner.py` | Runs the cells of one notebook: SQL on DuckDB, Python with Polars, and both see each other's results by name |
 | `notebooks/service.py` | Open notebooks. Each has its own Python process (a *session*) that keeps the variables between cells |
 
+### Python cells
+
+| File | What it does |
+|---|---|
+| `sandbox/child.py` | Runs the user's Python and keeps the variables; knows nothing about LiteBricks |
+| `sandbox/client.py` | Our end of the pipe: starts the process or container, asks it to run cells and for frames |
+| `sandbox/docker.py` | The `docker` commands: how a container is locked down, stopped and cleaned up |
+| `sandbox/wire.py` | The messages: JSON, and frames as Arrow |
+
 ### Workspace files
 
 | File | What it does |
@@ -174,7 +186,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `pages/Connections.tsx` | The list of connections |
 | `pages/History.tsx` | Earlier SQL statements |
 | `pages/Home.tsx` | The first page: start something, or go on with what you did last |
-| `pages/Login.tsx` | Sign in by email or access token |
+| `pages/Login.tsx` | Sign in with Google, by email or with an access token |
 | `pages/SqlEditor.tsx` | Write and run SQL, download the result |
 | `pages/Workspace.tsx` | Files and notebooks |
 
@@ -214,6 +226,12 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `pages/jobs/TaskPanel.tsx` | The settings of one task |
 | `pages/jobs/cron.ts` | Schedules in words: "Daily at 02:00" |
 | `pages/jobs/shared.tsx` | Names, labels and lists used by the job pages |
+
+### Sign-in page
+
+| File | What it does |
+|---|---|
+| `pages/login/forms.tsx` | The forms: Google, email, access token, and a new person's name |
 
 ### Workspace pages
 

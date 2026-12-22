@@ -30,6 +30,7 @@ nav:
       - Many VMs (design): infrastructure/multi-vm.md
   - Operations:
       - Settings: operations/settings.md
+      - Sign-in: operations/sign-in.md
       - Production: operations/production.md
   - Design system: design/design-system.md
   - Decisions:
@@ -40,5 +41,6 @@ nav:
       - "0004 Azure Blob only": adr/0004-azure-blob-only.md
       - "0005 Deploy over SSH": adr/0005-deploy-over-ssh-from-github-actions.md
       - "0006 Repository structure": adr/0006-repository-structure.md
+      - "0007 Python in containers": adr/0007-python-cells-in-containers.md
   - Roadmap: roadmap.md
   - First plan (history): research/first-plan.md

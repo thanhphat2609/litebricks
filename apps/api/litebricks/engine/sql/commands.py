@@ -7,7 +7,8 @@ import re
 from ...catalog.models import Principal
 from ...config import norm_ident
 from ...errors import BadRequest, UnsupportedSql
-from .results import Ctx, QueryResult, _json_safe
+from ...values import json_safe
+from .results import Ctx, QueryResult
 from .text import CMD, _name, _sqlstr, _unq
 
 
@@ -27,7 +28,7 @@ class TableCommands:
     ) -> QueryResult:
         return QueryResult(
             columns=[{"name": n, "type": t} for n, t in cols],
-            rows=[[_json_safe(v) for v in r] for r in rows],
+            rows=[[json_safe(v) for v in r] for r in rows],
             row_count=len(rows),
             statement_type=stype,
             message=message,

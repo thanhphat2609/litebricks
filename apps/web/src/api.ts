@@ -225,8 +225,9 @@ export interface LineageTask extends TaskRun {
 export interface LineageRun extends Omit<Run, "tasks" | "parameters" | "definition"> {
   tasks: LineageTask[];
 }
-export interface EmailLoginResult {
+export interface LoginResult {
   status: "OK" | "NEEDS_NAME";
+  suggested_name?: string;
   token?: string;
   is_new?: boolean;
   email?: string;

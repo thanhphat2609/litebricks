@@ -40,4 +40,4 @@ tasks:
 In the Workspace press **Validate**, then **Sync as job** (API: `POST /api/2.1/jobs/yaml/validate` and `/yaml/sync`). Unknown keys are errors, one file maps to one job,
 and a job made from YAML is changed in its file, not in the page. `GET /api/2.1/jobs/{id}/yaml` gives an existing job as YAML.
 
-Plain `.py` files can also be tasks. They use the `litebricks` library (`import litebricks as lb`; `lb.sql`, `lb.table`, `lb.read_sql`), which also gets no new features.
+Plain `.py` files can also be tasks. They use the `litebricks` library (`import litebricks as lb`; `lb.sql`, `lb.table`, `lb.read_sql`), which also gets no new features. Where Python cells run in containers, only admins may run `.py` files, because the library needs the storage key.

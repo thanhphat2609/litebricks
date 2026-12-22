@@ -17,9 +17,10 @@ Nothing deploys until the variable `PROD_DEPLOY_ENABLED` is `true`. GitHub needs
 |---|---|---|
 | `PROD_VM_HOST`, `PROD_SSH_USER`, `PROD_SSH_PRIVATE_KEY`, `PROD_SSH_KNOWN_HOSTS` | secret | how GitHub reaches the VM |
 | `LITEBRICKS_SECRET_KEY` | secret | encrypts saved connection passwords; made once, **back it up** |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secret | Google Sign-In (milestone 5) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secret | [Google Sign-In](../operations/sign-in.md) |
 | `DOMAIN`, `ACME_EMAIL` | variable | public address and HTTPS certificate |
 | `LITEBRICKS_STORAGE_URI`, `AZURE_STORAGE_ACCOUNT_NAME` | variable | where the data is; the VM's managed identity gives access, so there is no storage key |
+| `LITEBRICKS_ADMIN_EMAIL`, `LITEBRICKS_ALLOWED_EMAILS` | variable | who may sign in with Google |
 | `PROD_SSH_PORT` | variable | only if SSH is not on 22 |
 | `PROD_DEPLOY_ENABLED` | variable | the on/off switch |
 

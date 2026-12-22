@@ -16,6 +16,9 @@ x-worker-env: &worker-env
   LITEBRICKS_QUEUES: ${LITEBRICKS_QUEUES:-etl,heavy}
   LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env (see .env.example)}
   AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:?set in .env (see .env.example)}
+  LITEBRICKS_SANDBOX: ${LITEBRICKS_SANDBOX:-docker}       # Python cells run in containers of their own
+  LITEBRICKS_SANDBOX_MEMORY: ${LB_PYTHON_MEM:-2g}
+  LITEBRICKS_SANDBOX_CPUS: ${LB_PYTHON_CPUS:-2}
 
 x-worker: &worker
   image: litebricks:local
@@ -26,6 +29,9 @@ x-worker: &worker
     disable: true             # the image's check is for the web server; dead workers are noticed by their heartbeat
   volumes:
     - lb_data:/data
+    - /var/run/docker.sock:/var/run/docker.sock     # to start the containers for Python cells; they do not get it
+  group_add:
+    - "${DOCKER_GID:-0}"      # the group that may use the socket; `make up` sets it
   depends_on:
     litebricks:
       condition: service_healthy
@@ -42,11 +48,17 @@ services:
       LITEBRICKS_HOME: /data
       LITEBRICKS_EXECUTION: queue
       LITEBRICKS_QUEUES: ${LITEBRICKS_QUEUES:-etl,heavy}
+      LITEBRICKS_SANDBOX: ${LITEBRICKS_SANDBOX:-docker}
+      LITEBRICKS_SANDBOX_MEMORY: ${LB_PYTHON_MEM:-2g}
       LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env (see .env.example)}
       AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:?set in .env (see .env.example)}
-      LITEBRICKS_AUTH_MODE: ${LITEBRICKS_AUTH_MODE:-token}               # "email" = demo email sign-in (unverified), see .env.example
-      LITEBRICKS_ADMIN_EMAIL: ${LITEBRICKS_ADMIN_EMAIL:-admin@gmail.com}
-      LITEBRICKS_ALLOWED_EMAIL_DOMAINS: ${LITEBRICKS_ALLOWED_EMAIL_DOMAINS:-gmail.com}
+      LITEBRICKS_AUTH_MODE: ${LITEBRICKS_AUTH_MODE:-token}      # token, google, or email (demo, unverified)
+      LITEBRICKS_ADMIN_EMAIL: ${LITEBRICKS_ADMIN_EMAIL:-}
+      LITEBRICKS_ALLOWED_EMAIL_DOMAINS: ${LITEBRICKS_ALLOWED_EMAIL_DOMAINS:-}
+      LITEBRICKS_ALLOWED_EMAILS: ${LITEBRICKS_ALLOWED_EMAILS:-}
+      LITEBRICKS_PUBLIC_URL: ${LITEBRICKS_PUBLIC_URL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     depends_on:
       - azurite    # the app also retries for 30 s while the emulator starts
     volumes:

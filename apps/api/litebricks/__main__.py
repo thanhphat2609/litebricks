@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import sys
+from pathlib import Path
 
 from . import __version__
 
@@ -26,6 +27,7 @@ def _worker(args) -> int:
     from .notebooks.host import NotebookHost
     from .notebooks.service import QUEUE
     from .runtime import Runtime
+    from .sandbox.docker import prepare
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("azure").setLevel(logging.WARNING)  # otherwise it logs every blob request
@@ -51,6 +53,7 @@ def _worker(args) -> int:
         workers.append(NotebookHost(rt, args.concurrency))
     for w in workers:
         w.start()
+    prepare(rt)
     print(
         f"LiteBricks worker {workers[0].id}: queues {', '.join(queues)}, {args.concurrency} task(s) at a time",
         flush=True,
@@ -61,6 +64,31 @@ def _worker(args) -> int:
     for w in workers:
         w.stop()
     rt.close()
+    return 0
+
+
+def _backup(args) -> int:
+    from . import backup
+    from .config import load_settings
+    from .errors import LiteBricksError
+
+    settings = load_settings(args.home, create=args.command == "backup")
+    try:
+        if args.command == "backup":
+            if args.keep is not None and args.keep < 1:
+                print("--keep must be 1 or more", file=sys.stderr)
+                return 2
+            print(f"Wrote {backup.create(settings, Path(args.folder), args.keep)}")
+            print("It contains the key for saved passwords and the admin token: keep it as safe as a password")
+            uri = settings.storage_uri
+        else:
+            uri = backup.restore(Path(args.file), settings.home)["storage_uri"]
+            print(f"Restored to {settings.home}")
+        if uri:
+            print(f"Tables, notebooks and logs are in {uri} and not in this file")
+    except LiteBricksError as e:
+        print(e, file=sys.stderr)
+        return 1
     return 0
 
 
@@ -89,6 +117,13 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--create-user", action="store_true", help="create the user first if missing")
     t.add_argument("--comment", default="cli")
 
+    b = sub.add_parser("backup", help="write the data folder to one file, also while the server runs")
+    b.add_argument("folder", help="where to write it; outside the data folder")
+    b.add_argument("--keep", type=int, metavar="N", help="then remove all but the N newest backups in that folder")
+
+    r = sub.add_parser("restore", help="put a backup into an empty data folder")
+    r.add_argument("file")
+
     sub.add_parser("init", help="create the data directory, default catalog and admin user")
 
     args = parser.parse_args(argv)
@@ -98,6 +133,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from .config import load_settings
     from .runtime import Runtime
+
+    if args.command in ("backup", "restore"):
+        return _backup(args)
 
     if args.command == "init":
         rt = Runtime(load_settings(args.home))
@@ -138,6 +176,11 @@ def main(argv: list[str] | None = None) -> int:
                 f" allowed domains: {', '.join(rt.settings.allowed_email_domains)})."
                 f" Tokens also work: {rt.settings.home / ADMIN_TOKEN_FILE}"
             )
+        elif rt.settings.auth_mode == "google":
+            who = [*rt.settings.allowed_emails, *(f"*@{d}" for d in rt.settings.allowed_email_domains)]
+            print(f"  auth   : Google Sign-In for {', '.join(who)}; admin: {rt.settings.admin_email}")
+            if rt.settings.sandbox == "process":
+                print("  WARNING: Python cells can read every file of this server. Set LITEBRICKS_SANDBOX=docker")
         else:
             print(f"  auth   : bearer token; admin token is in {rt.settings.home / ADMIN_TOKEN_FILE}")
         uvicorn.run(app, host=args.host, port=args.port, log_level="info")

@@ -34,7 +34,8 @@ CI reads from real MySQL, PostgreSQL and SQL Server databases. Reading in parall
 
 ## Sign in
 
-- **Demo:** email, `LITEBRICKS_AUTH_MODE=email`. A new Gmail address is asked "What should we call you?" once; `Thanh Phat` becomes `thanh_phat`. Names are unique, and dots and `+tags` in the address are ignored.
-  **The address is not checked**, so anyone who types the admin's address becomes admin. Use it only for a private demo.
-- **Everywhere else:** access tokens. The admin's first token is in `<home>/admin_token`; `litebricks token --user admin` makes another.
-- **Google Sign-In** comes with milestone 5.
+- **Google:** `LITEBRICKS_AUTH_MODE=google`. Google checks the address, and only people on your list may come in. See [Sign-in](../operations/sign-in.md).
+- **Demo:** email, `LITEBRICKS_AUTH_MODE=email`. **The address is not checked**, so anyone who types the admin's address becomes admin. Use it only for a private demo.
+- **Access tokens** always work. The admin's first token is in `<home>/admin_token`; `litebricks token --user admin` makes another.
+
+A new person is asked "What should we call you?" once; `Thanh Phat` becomes `thanh_phat`. Names are unique, and dots and `+tags` in a Gmail address are ignored.

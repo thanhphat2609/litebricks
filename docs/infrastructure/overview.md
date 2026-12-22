@@ -36,6 +36,7 @@ The demo's source databases are a second compose file: `example-sources/` (start
 
 The server only queues job tasks (`LITEBRICKS_EXECUTION=queue`). The `worker-etl` and `worker-heavy` containers run them, sharing the `lb_data` volume,
 each with a **hard** CPU/RAM limit and its own concurrency (`LB_ETL_*`, `LB_HEAVY_*` in `.env`). A job task picks its queue in the UI; `etl` is the default.
+The user's Python runs outside the worker, in a container of its own with `LB_PYTHON_MEM` and `LB_PYTHON_CPUS` ([why](../adr/0007-python-cells-in-containers.md)).
 If a worker dies, its tasks go back to the queue after 30 seconds and another worker (or the restarted one) runs them again, so writes must be safe to
 repeat. To add a queue, copy a `worker-*` block in `docker-compose.yml` and add the name to `LITEBRICKS_QUEUES` in `.env`.
 `worker-interactive` runs open notebooks: `LB_NOTEBOOKS` (4) at once, limits in `LB_NOTEBOOK_*`. Notebooks share this container's memory, so raise

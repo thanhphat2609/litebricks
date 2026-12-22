@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
+from ...catalog.google import CALLBACK, GoogleSignIn
 from ...catalog.models import Principal
-from ...errors import PermissionDenied
+from ...errors import LiteBricksError, NotFound, PermissionDenied, Unauthenticated
 from ...runtime import Runtime
 from ..deps import current_principal, get_rt
 
 router = APIRouter(tags=["lite"])
+STATE_COOKIE, TICKET_COOKIE = "lb_state", "lb_ticket"
+LOGIN = "/api/2.0/auth/google"
 
 
 class UserCreate(BaseModel):
@@ -55,6 +61,56 @@ def email_login(body: EmailLogin, request: Request, rt: Runtime = Depends(get_rt
     """
     rt.accounts.throttle(request.client.host if request.client else "unknown")
     return rt.accounts.login(body.email, body.name)
+
+
+class GoogleLogin(BaseModel):
+    name: str | None = None
+
+
+def _google(rt: Runtime, request: Request) -> GoogleSignIn:
+    if rt.settings.auth_mode != "google":
+        raise NotFound("Google Sign-In is not enabled on this server")
+    rt.accounts.throttle(request.client.host if request.client else "unknown")
+    return rt.accounts.google
+
+
+def _cookie(rt: Runtime, r: Response, name: str, value: str, path: str) -> None:
+    secure = rt.settings.public_url.startswith("https://")
+    r.set_cookie(name, value, max_age=600, path=path, secure=secure, httponly=True, samesite="lax")
+
+
+@router.get("/api/2.0/auth/google/start", include_in_schema=False)
+def google_start(request: Request, rt: Runtime = Depends(get_rt)):
+    url, state = _google(rt, request).start()
+    r = RedirectResponse(url, 302, headers={"Cache-Control": "no-store"})
+    _cookie(rt, r, STATE_COOKIE, state, CALLBACK)
+    return r
+
+
+@router.get(CALLBACK, include_in_schema=False)
+def google_callback(request: Request, code: str = "", state: str = "", error: str = "", rt: Runtime = Depends(get_rt)):
+    """Google sends the browser back to here. The ticket stays in a cookie, so nobody can hand it to another person."""
+    google = _google(rt, request)
+    try:
+        if error or not code:
+            raise Unauthenticated("The sign-in was canceled")
+        ticket = google.finish(code, state, request.cookies.get(STATE_COOKIE, ""))
+        r = RedirectResponse("/#google", 302)
+        _cookie(rt, r, TICKET_COOKIE, ticket, LOGIN)
+    except LiteBricksError as e:
+        r = RedirectResponse(f"/#{urlencode({'error': e.message})}", 302)
+    r.headers["Cache-Control"] = "no-store"
+    r.delete_cookie(STATE_COOKIE, path=CALLBACK)
+    return r
+
+
+@router.post(LOGIN)
+def google_login(body: GoogleLogin, request: Request, response: Response, rt: Runtime = Depends(get_rt)):
+    _google(rt, request)
+    result = rt.accounts.google_login(request.cookies.get(TICKET_COOKIE, ""), body.name)
+    if result["status"] == "OK":
+        response.delete_cookie(TICKET_COOKIE, path=LOGIN)
+    return result
 
 
 @router.get("/api/2.0/me")

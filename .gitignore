@@ -28,3 +28,6 @@ docker-compose.workers.generated.yml
 # Playwright
 apps/web/test-results/
 apps/web/playwright-report/
+
+# `make backup`: contains keys
+/backups/

@@ -27,12 +27,25 @@ the live log of a running task is on the worker that runs it, and is uploaded wh
 | `LITEBRICKS_NOTEBOOK_IDLE_MINUTES` | `30` | close a notebook that is not used for this long |
 | `LITEBRICKS_LEASE_SECONDS` | `30` | a worker silent for this long is treated as dead |
 
+## Python cells
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LITEBRICKS_SANDBOX` | `process` | `docker`: each open notebook and running task gets a container; the Docker stacks set this. `process` is for one person |
+| `LITEBRICKS_SANDBOX_MEMORY`, `LITEBRICKS_SANDBOX_CPUS` | `2g`, `2` | per container; in the Docker stacks `LB_PYTHON_MEM` and `LB_PYTHON_CPUS` |
+| `LITEBRICKS_SANDBOX_NETWORK` | `litebricks-sandbox` | made by the worker when missing; `none` = no internet for notebooks |
+| `LITEBRICKS_SANDBOX_IMAGE` | `litebricks:local` | an image with Python, Polars and LiteBricks; add your own libraries to it |
+| `DOCKER_GID` | `0` | Docker stacks only: the group that owns `/var/run/docker.sock`. `make up` finds it |
+
+This memory comes on top of the memory of the workers: plan `LB_PYTHON_MEM` times the notebooks and tasks at once.
+
 ## Sign-in and data folder
 
 | Variable | Meaning |
 |---|---|
-| `LITEBRICKS_AUTH_MODE` | `email` for the private demo; leave it out for access tokens |
-| `LITEBRICKS_ADMIN_EMAIL`, `LITEBRICKS_ALLOWED_EMAIL_DOMAINS` | who becomes admin, and who may sign in, in email mode |
+| `LITEBRICKS_AUTH_MODE` | `google`, `email` for the private demo, or `token` (default) |
+| `LITEBRICKS_ADMIN_EMAIL`, `LITEBRICKS_ALLOWED_EMAIL_DOMAINS`, `LITEBRICKS_ALLOWED_EMAILS` | who becomes admin, and who may sign in |
+| `LITEBRICKS_PUBLIC_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for Google, see [Sign-in](sign-in.md) |
 | `LITEBRICKS_HOME` (or `--home`) | the data folder, `./lb_data` by default |
 
 `litebricks serve --no-auth` switches sign-in off. It is refused unless the server listens only on this computer.

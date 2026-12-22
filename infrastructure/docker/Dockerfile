@@ -21,6 +21,8 @@ COPY apps/api/pyproject.toml ./
 COPY apps/api/litebricks/ ./litebricks/
 COPY --from=ui /build/apps/api/litebricks/ui/static ./litebricks/ui/static
 RUN pip install .
+# Only the client: a worker with the Docker socket starts one container per notebook or task for its Python cells.
+COPY --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
 
 # Unprivileged user; /data holds the metastore, Delta tables, secret.key, admin_token and job logs.
 RUN useradd --system --uid 10001 --create-home litebricks \

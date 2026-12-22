@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
@@ -15,6 +15,10 @@ ENV_STORAGE_URI = "LITEBRICKS_STORAGE_URI"
 ENV_AUTH_MODE = "LITEBRICKS_AUTH_MODE"
 ENV_ADMIN_EMAIL = "LITEBRICKS_ADMIN_EMAIL"
 ENV_EMAIL_DOMAINS = "LITEBRICKS_ALLOWED_EMAIL_DOMAINS"
+ENV_EMAILS = "LITEBRICKS_ALLOWED_EMAILS"
+ENV_PUBLIC_URL = "LITEBRICKS_PUBLIC_URL"
+ENV_GOOGLE_ID = "GOOGLE_CLIENT_ID"
+ENV_GOOGLE_SECRET = "GOOGLE_CLIENT_SECRET"
 ENV_EXECUTION = "LITEBRICKS_EXECUTION"
 ENV_QUEUES = "LITEBRICKS_QUEUES"
 ENV_DUCKDB_MEMORY = "LITEBRICKS_DUCKDB_MEMORY_LIMIT"
@@ -23,6 +27,7 @@ ENV_PARALLEL_TASKS = "LITEBRICKS_MAX_PARALLEL_TASKS"
 ENV_NOTEBOOKS = "LITEBRICKS_MAX_NOTEBOOKS"
 ENV_NOTEBOOK_IDLE = "LITEBRICKS_NOTEBOOK_IDLE_MINUTES"
 ENV_LEASE_SECONDS = "LITEBRICKS_LEASE_SECONDS"
+ENV_SANDBOX = "LITEBRICKS_SANDBOX"
 _QUEUE_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 _MEMORY_RE = re.compile(r"^\d+(\.\d+)?\s*([KMGT]i?B|B)$", re.IGNORECASE)
 _IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]{0,127}$")
@@ -60,15 +65,22 @@ class Settings:
     notebook_idle_minutes: int = 30  # an unused notebook gives its memory back after this time
     lease_seconds: float = 30.0  # a worker silent for this long is dead and its tasks are queued again
     query_timeout_seconds: int = 300
+    sandbox: str = "process"  # where Python cells run: "process", or "docker" to keep people apart (sandbox/client.py)
+    sandbox_image: str = "litebricks:local"
+    sandbox_memory: str = "2g"  # per open notebook or task
+    sandbox_cpus: float = 2.0
+    sandbox_network: str = "litebricks-sandbox"  # must not reach the storage or a database; "none" = no internet
     auth_disabled: bool = False
     storage_uri: str | None = (
         None  # az://container[/prefix] for Delta table data; None = local disk under <home>/catalogs
     )
-    auth_mode: str = (
-        "token"  # "token" (access tokens) or "email" (demo email sign-in, NOT verified; see catalog/accounts.py)
-    )
+    auth_mode: str = "token"  # "token", "google", or "email" (demo, NOT verified; see catalog/accounts.py)
     admin_email: str = "admin@gmail.com"
     allowed_email_domains: tuple = ("gmail.com",)
+    allowed_emails: tuple = ()  # single addresses that may sign in as well
+    public_url: str = ""  # https://..., where browsers reach this server; Google sends people back to it
+    google_client_id: str = ""
+    google_client_secret: str = field(default="", repr=False)
 
     @cached_property
     def storage(self):
@@ -130,12 +142,19 @@ def _engine_settings(overrides: dict) -> None:
         "max_notebooks": _number(ENV_NOTEBOOKS, int, 1),
         "notebook_idle_minutes": _number(ENV_NOTEBOOK_IDLE, int, 1),
         "lease_seconds": _number(ENV_LEASE_SECONDS, float, 1),
+        "sandbox": (env.get(ENV_SANDBOX) or "").strip().lower() or None,
+        "sandbox_image": env.get(f"{ENV_SANDBOX}_IMAGE") or None,
+        "sandbox_memory": env.get(f"{ENV_SANDBOX}_MEMORY") or None,
+        "sandbox_cpus": _number(f"{ENV_SANDBOX}_CPUS", float, 0.1),
+        "sandbox_network": env.get(f"{ENV_SANDBOX}_NETWORK") or None,
     }
     for key, value in found.items():
         if value is not None:
             overrides.setdefault(key, value)
     if overrides.get("execution", "local") not in ("local", "queue"):
         raise ValueError(f"{ENV_EXECUTION} must be 'local' or 'queue', got '{overrides['execution']}'")
+    if overrides.get("sandbox", "process") not in ("process", "docker"):
+        raise ValueError(f"{ENV_SANDBOX} must be 'process' or 'docker', got '{overrides['sandbox']}'")
     for q in overrides.get("queues", ()):
         if q == "interactive":
             raise ValueError(f"{ENV_QUEUES}: 'interactive' is always there, for open notebooks; do not list it")
@@ -145,21 +164,50 @@ def _engine_settings(overrides: dict) -> None:
         raise ValueError(f"{ENV_DUCKDB_MEMORY} must look like 2GB or 800MB, got '{overrides['duckdb_memory_limit']}'")
 
 
-def load_settings(home: str | os.PathLike | None = None, **overrides) -> Settings:
+def _list(name: str) -> tuple:
+    return tuple(x.strip().lower() for x in (os.environ.get(name) or "").split(",") if x.strip())
+
+
+def _sign_in_settings(overrides: dict) -> None:
+    """Who may sign in, and how."""
+    env = os.environ
+    mode = overrides.setdefault("auth_mode", (env.get(ENV_AUTH_MODE) or "token").strip().lower())
+    if mode not in ("token", "email", "google"):
+        raise ValueError(f"{ENV_AUTH_MODE} must be 'token', 'google' or 'email', got '{mode}'")
+    google = {
+        "admin_email": (ENV_ADMIN_EMAIL, (env.get(ENV_ADMIN_EMAIL) or "").strip()),
+        "public_url": (ENV_PUBLIC_URL, (env.get(ENV_PUBLIC_URL) or "").strip().rstrip("/")),
+        "google_client_id": (ENV_GOOGLE_ID, (env.get(ENV_GOOGLE_ID) or "").strip()),
+        "google_client_secret": (ENV_GOOGLE_SECRET, (env.get(ENV_GOOGLE_SECRET) or "").strip()),
+    }
+    for key, (_, value) in google.items():
+        if value:
+            overrides.setdefault(key, value)
+    domains, emails = _list(ENV_EMAIL_DOMAINS), _list(ENV_EMAILS)
+    overrides.setdefault("allowed_emails", emails)
+    if mode != "google":
+        overrides.setdefault("allowed_email_domains", domains or ("gmail.com",))
+        return
+    # with real people, nothing is allowed by default: a default admin address would belong to a stranger
+    overrides.setdefault("allowed_email_domains", domains)
+    missing = [name for key, (name, _) in google.items() if not overrides.get(key)]
+    if not overrides["allowed_email_domains"] and not overrides["allowed_emails"]:
+        missing.append(f"{ENV_EMAILS} (or {ENV_EMAIL_DOMAINS})")
+    if missing:
+        raise ValueError(f"{ENV_AUTH_MODE}=google also needs {', '.join(missing)}")
+    if not re.match(r"^(https://|http://(localhost|127\.0\.0\.1)(:|$))", overrides["public_url"]):
+        raise ValueError(f"{ENV_PUBLIC_URL} must start with https:// (http:// only for localhost)")
+
+
+def load_settings(home: str | os.PathLike | None = None, create: bool = True, **overrides) -> Settings:
     """Resolve settings. Priority: explicit arg > $LITEBRICKS_HOME > ./lb_data."""
     root = Path(home or os.environ.get(ENV_HOME) or "lb_data").expanduser().resolve()
     overrides.setdefault("storage_uri", os.environ.get(ENV_STORAGE_URI) or None)
-    overrides.setdefault("auth_mode", (os.environ.get(ENV_AUTH_MODE) or "token").strip().lower())
-    overrides.setdefault("admin_email", (os.environ.get(ENV_ADMIN_EMAIL) or "admin@gmail.com").strip())
-    overrides.setdefault(
-        "allowed_email_domains",
-        tuple(d.strip().lower() for d in (os.environ.get(ENV_EMAIL_DOMAINS) or "gmail.com").split(",") if d.strip()),
-    )
-    if overrides["auth_mode"] not in ("token", "email"):
-        raise ValueError(f"{ENV_AUTH_MODE} must be 'token' or 'email', got '{overrides['auth_mode']}'")
+    _sign_in_settings(overrides)
     _engine_settings(overrides)
     s = Settings(home=root, **overrides)
-    s.ensure_dirs()
+    if create:
+        s.ensure_dirs()
     return s
 
 

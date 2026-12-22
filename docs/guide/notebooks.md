@@ -36,7 +36,10 @@ A task can run twice (a retry, or a worker that died), so replace a day or use `
 
 ## Good to know
 
-- An open notebook is its own process that keeps its variables. **Stop** ends the running cell, **Restart** forgets the variables. After 30 minutes without use it is closed; results stay visible.
+- Python cells run apart from the server and keep their variables. They can use the internet, but no other database, no storage key and nobody else's files.
+- They get a copy of the files next to the notebook (up to 50 MB), so `import helper` works. Files that a cell writes are gone when the notebook closes: save data in a table.
+- When Python uses too much memory, only Python stops. Its variables are gone; run the cells again.
+- **Stop** ends the running cell, **Restart** forgets the variables. After 30 minutes without use it is closed; results stay visible.
 - The file (`orders.nb.py`) is plain text in the `# %%` format, so it works in git and in other editors:
 
 ```python

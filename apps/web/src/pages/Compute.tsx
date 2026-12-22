@@ -9,6 +9,7 @@ interface Engine {
   threads?: number;
   memory_limit?: string;
   query_timeout_seconds?: number;
+  isolated?: boolean;
 }
 interface ComputeInfo {
   engines: Engine[];
@@ -50,7 +51,22 @@ export default function ComputePage() {
                 <KeyValues
                   items={[
                     ...(e.threads ? [["Threads", e.threads] as [string, React.ReactNode]] : []),
-                    ...(e.memory_limit ? [["Memory limit / query", e.memory_limit] as [string, React.ReactNode]] : []),
+                    ...(e.memory_limit
+                      ? [
+                          [`Memory limit / ${e.isolated ? "notebook" : "query"}`, e.memory_limit] as [
+                            string,
+                            React.ReactNode,
+                          ],
+                        ]
+                      : []),
+                    ...(e.isolated !== undefined
+                      ? [
+                          ["Runs in", e.isolated ? "a container of its own" : "a process of the server"] as [
+                            string,
+                            React.ReactNode,
+                          ],
+                        ]
+                      : []),
                     ...(e.query_timeout_seconds
                       ? [["Query timeout", `${e.query_timeout_seconds}s`] as [string, React.ReactNode]]
                       : []),

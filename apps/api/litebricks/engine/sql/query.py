@@ -9,7 +9,8 @@ import pyarrow as pa
 from sqlglot import exp
 
 from ...catalog.models import Principal
-from .results import Ctx, QueryResult, _Bound, _json_safe
+from ...values import json_safe
+from .results import Ctx, QueryResult, _Bound
 
 
 class QueryRunner:
@@ -77,7 +78,7 @@ class QueryRunner:
             timer.cancel()
             con.close()
         truncated = len(rows) > limit
-        rows = [[_json_safe(v) for v in r] for r in rows[:limit]]
+        rows = [[json_safe(v) for v in r] for r in rows[:limit]]
         return QueryResult(columns=cols, rows=rows, row_count=len(rows), truncated=truncated, statement_type="SELECT")
 
     def _select_arrow(self, p: Principal, tree: exp.Expression, ctx: Ctx) -> tuple[pa.Table, list[str]]:

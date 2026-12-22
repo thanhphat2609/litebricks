@@ -63,20 +63,20 @@ class _Outputs:
 
 def main(sid: str, folder: str) -> int:
     rt = Runtime.open(os.environ.get("LITEBRICKS_HOME"), query_timeout_seconds=24 * 3600)  # the user can press Stop
-    sys.path.insert(0, folder)
-    running = False
-
-    def on_interrupt(*_) -> None:
-        if running:
-            raise KeyboardInterrupt
-
-    signal.signal(signal.SIGINT, on_interrupt)
     runner = NotebookRunner(
         rt,
         os.environ["LITEBRICKS_PRINCIPAL"],
         entity_id=sid,
         path=rt.store.query_one("SELECT path FROM nb_sessions WHERE id=?", (sid,))["path"],
+        folder=folder,
     )
+    running = False
+
+    def on_interrupt(*_) -> None:
+        if running and not runner.interrupt():
+            raise KeyboardInterrupt
+
+    signal.signal(signal.SIGINT, on_interrupt)
     service = rt.notebooks
     while True:
         item = service.next_cell(sid)

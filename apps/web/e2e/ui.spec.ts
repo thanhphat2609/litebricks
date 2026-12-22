@@ -52,3 +52,22 @@ test("on a phone the menu opens and closes, and pages fit the screen", async ({ 
     expect(extra, `${path} is wider than the screen`).toBeLessThanOrEqual(1);
   }
 });
+
+test("Google Sign-In: back from Google, a new person says their name", async ({ page }) => {
+  // the server's side has its own tests (test_google.py); here it is played by the test
+  await page.route("**/api/2.0/auth/config", (r) => r.fulfill({ json: { mode: "google" } }));
+  await page.route("**/api/2.0/auth/google", (r) =>
+    r.request().postDataJSON().name === "Lan"
+      ? r.fulfill({ status: 409, json: { error_code: "NAME_TAKEN", message: "The name 'Lan' is already used" } })
+      : r.fulfill({ json: { status: "NEEDS_NAME", suggested_name: "Lan" } }),
+  );
+  await page.goto("/#error=This+sign-in+is+too+old");
+  await expect(page.getByText("This sign-in is too old")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+  await page.goto("about:blank");
+  await page.goto("/#google");
+  await expect(page.getByLabel("your name")).toHaveValue("Lan");
+  expect(new URL(page.url()).hash).toBe("");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("already used")).toBeVisible();
+});

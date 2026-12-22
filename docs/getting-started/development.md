@@ -51,6 +51,18 @@ npx azurite-blob --silent --skipApiVersionCheck
 make test-azure
 ```
 
+### The container tests
+
+They need Docker and the image, and check that a Python cell cannot reach keys, files or the storage:
+
+```bash
+docker build -f infrastructure/docker/Dockerfile -t litebricks:local .
+```
+
+```bash
+cd apps/api && LITEBRICKS_TEST_DOCKER=1 python -m pytest tests/test_sandbox.py
+```
+
 ## Rules
 
 - Lines have at most 120 characters. App files have at most 300 lines, tests at most 400. Split a file by what its parts do.
