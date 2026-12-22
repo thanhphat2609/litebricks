@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, CatalogInfo, ColumnInfo, SchemaInfo, TableDetail, TableInfo, VolumeInfo, QueryResult } from '../api'
+import { api, CatalogInfo, ColumnInfo, Me, SchemaInfo, TableDetail, TableInfo, VolumeInfo, QueryResult } from '../api'
 import CatalogTree, { Selection } from '../components/CatalogTree'
 import Permissions from '../components/Permissions'
 import {
@@ -8,8 +8,9 @@ import {
 } from '../components/ui'
 import Icon from '../components/Icon'
 
-export default function CatalogPage({ isAdmin }: { isAdmin: boolean }) {
-  const [sel, setSel] = useState<Selection | null>(null)
+export default function CatalogPage({ me }: { me: Me }) {
+  const isAdmin = me.is_admin
+  const [sel, setSel] = useState<Selection | null>(isAdmin ? null : { kind: 'catalog', name: me.database })
   const [refresh, setRefresh] = useState(0)
   const [create, setCreate] = useState<null | { kind: 'catalog' | 'schema' | 'volume'; parent?: string }>(null)
   const bump = () => setRefresh((n) => n + 1)
@@ -24,7 +25,7 @@ export default function CatalogPage({ isAdmin }: { isAdmin: boolean }) {
             {isAdmin && <button className="icon-btn" title="Create catalog" onClick={() => setCreate({ kind: 'catalog' })}><Icon name="plus" size={16} /></button>}
           </span>
         </div>
-        <CatalogTree selected={sel} onSelect={setSel} refreshKey={refresh} />
+        <CatalogTree selected={sel} onSelect={setSel} refreshKey={refresh} mine={isAdmin ? undefined : me.database} />
       </aside>
       <section className="pane main-pane">
         {!sel && <Empty>Select a catalog, schema, table or volume to see its details.</Empty>}
@@ -66,7 +67,7 @@ function CreateDialog({ kind, parent, onClose, onDone }: { kind: 'catalog' | 'sc
 
 // ---------------------------------------------------------------- catalog
 function CatalogView({ name, onSelect, onCreate, onDeleted }: { name: string; onSelect: (s: Selection) => void; onCreate: (k: 'schema') => void; onDeleted: () => void }) {
-  const [tab, setTab] = useState('Overview')
+  const [tab, setTab] = useState('Schemas')
   const info = useAsync(() => api.get<CatalogInfo>(`/api/2.1/unity-catalog/catalogs/${name}`), [name])
   const schemas = useAsync(() => api.get<{ schemas: SchemaInfo[] }>('/api/2.1/unity-catalog/schemas', { catalog_name: name }), [name])
   const [del, setDel] = useState(false)
@@ -78,7 +79,7 @@ function CatalogView({ name, onSelect, onCreate, onDeleted }: { name: string; on
     <div className="detail">
       <header className="detail-head"><h2><Icon name="catalog" size={20} /> {name}</h2><div className="row"><button onClick={() => onCreate('schema')}>Create schema</button><button className="danger" onClick={() => setDel(true)}>Delete</button></div></header>
       <ErrorBox error={info.error ?? err} />
-      <Tabs tabs={['Overview', 'Schemas', 'Permissions']} active={tab} onChange={setTab} />
+      <Tabs tabs={['Schemas', 'Overview', 'Permissions']} active={tab} onChange={setTab} />
       {tab === 'Overview' && info.data && <KeyValues items={[['Owner', info.data.owner], ['Comment', info.data.comment], ['Created', fmtTime(info.data.created_at)], ['Updated', fmtTime(info.data.updated_at)]]} />}
       {tab === 'Schemas' && (
         <table className="plain"><thead><tr><th>Schema</th><th>Owner</th><th>Comment</th></tr></thead><tbody>

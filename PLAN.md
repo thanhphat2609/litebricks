@@ -246,12 +246,12 @@ Nothing in this section is built yet, except where it says **exists**.
 | Area | Exists | Missing |
 |---|---|---|
 | User workspace | `Users/<name>/` created at sign-in, stored in blob, closed to other non-admins | nothing for code |
-| User database | users can own a catalog; "a database is a catalog" is the P11a design | a new user has **no privileges**, so they cannot create one; nothing creates it for them |
+| User database | **its own catalog with `raw`, `silver`, `gold` at the first sign-in (M2)**; Share button and `GRANT` | nothing |
 | Sign-in | email, unverified demo mode; access tokens | Google Sign-In |
 | Jobs | DAG, retries, cron, cancel, logs, YAML sync, **queues and workers (M1)** | notebooks as tasks, repair run |
 | Notebooks | none, only `.py` files using the `litebricks` SDK | everything |
 | Loading data | `lb.read_sql` from MySQL, PostgreSQL, SQL Server | the same from a SQL cell, and `COPY ... TO` a volume |
-| CI | backend suite (twice, once on Azurite), UI build, Docker end-to-end demo | browser tests |
+| CI | backend suite (twice, once on Azurite), UI build, Docker end-to-end demo | browser test for notebooks |
 | CD | none | deploy to the Azure VM, as in `data-platform-dbtcore-ui` |
 
 ### Notebook design
@@ -329,7 +329,7 @@ load_customers ──┘
 | # | Milestone | Done when |
 |---|---|---|
 | **M1** (built) | **Queues and workers on one VM.** `litebricks worker`, routing, limits read from settings, waiting runs, requeue | 50 runs submitted at once all finish; killing a worker loses none |
-| **M2** | **My workspace, my database.** First sign-in creates the code folder **and** a catalog named after the user, with `raw`, `silver`, `gold`; sharing with `GRANT`; "My data" in the UI | a new user signs in and creates a table with no admin step; a second user cannot see it until it is shared |
+| **M2** (built) | **My workspace, my database.** First sign-in creates the code folder **and** a catalog named after the user, with `raw`, `silver`, `gold`; sharing with `GRANT`; "My data" in the UI | a new user signs in and creates a table with no admin step; a second user cannot see it until it is shared |
 | **M3** | **Notebooks.** DuckDB and Polars cells, engine badges, shared results, SQL cells on a connection, `COPY` to a volume, `MERGE` | the demo's load from three databases and raw -> silver -> gold runs in notebooks, with no YAML and no `litebricks` import |
 | **M4** | **Notebook jobs.** Notebook -> notebook graph in the UI, schedule, queue per task, parameters, repair run, data checks, lineage per cell | the nightly demo job is created only by clicking in the UI; after one notebook fails, repair reruns only it and what follows |
 | **M5** | **Safe for a team.** Google Sign-In (accounts are already Gmail addresses), one container per task, backup and restore | a Python cell cannot read another user's files or any storage key |
@@ -345,7 +345,8 @@ Until M5, notebooks run with the server's file access, so only trusted people ma
 |---|---|
 | Every pull request (**exists**) | backend tests, the same suite on Azurite, UI build, Docker end-to-end demo |
 | Every pull request (**added in M1**) | lint, 50 runs at once with a worker killed in the middle, and a killed worker container |
-| Added in M2 and M3 | browser tests: sign in, open my database, run a notebook |
+| Every pull request (**added in M2**) | browser tests: two users sign in, create a table, share it |
+| Added in M3 | browser test: run a notebook |
 | Started by hand (**added in M1**) | `azure-storage.yml`: storage tests against a **real** Azure account; needs the secret `AZURE_TEST_CONNECTION_STRING`, not run yet |
 | Added in M7 | the deploy workflow below |
 

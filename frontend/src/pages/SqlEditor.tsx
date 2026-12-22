@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api, CatalogInfo, QueryResult, SchemaInfo } from '../api'
+import { api, CatalogInfo, Me, QueryResult, SchemaInfo } from '../api'
 import CatalogTree from '../components/CatalogTree'
 import CodeEditor, { CodeEditorHandle } from '../components/CodeEditor'
 import { DataGrid, downloadText, errMsg, ErrorBox, Spinner, toCsv } from '../components/ui'
@@ -15,11 +15,12 @@ const LS = {
 const SAMPLE = `-- Ctrl+Enter runs the selection (or the whole editor)
 SELECT 'hello lakehouse' AS greeting, 42 AS answer;`
 
-export default function SqlEditorPage() {
+export default function SqlEditorPage({ me }: { me: Me }) {
+  const ctx = `lb_ctx:${me.name}`      // per user: two people may share a browser
   const [params] = useSearchParams()
   const [sql, setSql] = useState(() => params.get('q') ?? LS.get('lb_sql', SAMPLE))
-  const [catalog, setCatalog] = useState(LS.get('lb_ctx_catalog', 'main'))
-  const [schema, setSchema] = useState(LS.get('lb_ctx_schema', 'default'))
+  const [catalog, setCatalog] = useState(LS.get(`${ctx}:catalog`, me.database))
+  const [schema, setSchema] = useState(LS.get(`${ctx}:schema`, me.is_admin ? 'default' : 'raw'))
   const [catalogs, setCatalogs] = useState<CatalogInfo[]>([])
   const [schemas, setSchemas] = useState<SchemaInfo[]>([])
   const [limit, setLimit] = useState(1000)
@@ -32,7 +33,7 @@ export default function SqlEditorPage() {
   const runId = useRef(0)
 
   useEffect(() => { LS.set('lb_sql', sql) }, [sql])
-  useEffect(() => { LS.set('lb_ctx_catalog', catalog); LS.set('lb_ctx_schema', schema) }, [catalog, schema])
+  useEffect(() => { LS.set(`${ctx}:catalog`, catalog); LS.set(`${ctx}:schema`, schema) }, [ctx, catalog, schema])
   useEffect(() => { api.get<{ catalogs: CatalogInfo[] }>('/api/2.1/unity-catalog/catalogs').then((r) => setCatalogs(r.catalogs)).catch(() => setCatalogs([])) }, [])
   useEffect(() => {
     if (!catalog) { setSchemas([]); return }
@@ -74,7 +75,7 @@ export default function SqlEditorPage() {
         {showTree && (
           <aside className="pane tree-pane slim">
             <div className="pane-head"><strong>Browse</strong></div>
-            <CatalogTree onSelect={(s) => (s.kind === 'table' || s.kind === 'schema' || s.kind === 'catalog') && insert.current?.(s.name)}
+            <CatalogTree mine={me.is_admin ? undefined : me.database} onSelect={(s) => (s.kind === 'table' || s.kind === 'schema' || s.kind === 'catalog') && insert.current?.(s.name)}
               onTables={(t) => { sqlSuggestions.tables = t }} />
             <p className="hint pad">Click a name to insert it at the cursor.</p>
           </aside>

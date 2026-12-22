@@ -81,10 +81,21 @@ The demo (MySQL, PostgreSQL and SQL Server sources, bronze/silver/gold ETL) is s
 - **Demo (Docker non-prod, Codespaces):** email sign-in, enabled by `LITEBRICKS_AUTH_MODE=email` in `infrastructure/non-prod/.env`. `admin@gmail.com` opens the Admin pages. Any other Gmail address is asked
   "What should we call you?" once; the name is saved with the email, so the next sign-in with that email is recognised. The name becomes the storage name in lower case with underscores
   (`Thanh Phat` -> `thanh_phat`, files under `Users/thanh_phat/`, in blob `workspace/Users/thanh_phat/`). Names are unique: if another email already has that name (`thanh phat` counts as the same) the user is
-  told to choose another. Gmail dots and `+tags` are ignored (`t.hanh+x@gmail.com` is `thanh@gmail.com`). New users start with **no privileges**; the admin grants access (SQL `GRANT`, or the Admin page).
+  told to choose another. Gmail dots and `+tags` are ignored (`t.hanh+x@gmail.com` is `thanh@gmail.com`). The first sign-in also creates the user's own database (below).
   **This mode does not verify that the person owns the address**, so anyone who types the admin address becomes admin: use it only on a private demo. Real verification (Google Sign-In) is not built.
   Settings: `LITEBRICKS_AUTH_MODE`, `LITEBRICKS_ADMIN_EMAIL`, `LITEBRICKS_ALLOWED_EMAIL_DOMAINS`.
 - **Everywhere else (default, and production):** personal access tokens. The admin token is in `lb_data/admin_token` (or `litebricks token --user admin`); the sign-in page has "Use an access token instead".
+
+### My workspace, my database
+
+Every user gets two things at the first sign-in, without an admin:
+
+- a **code folder** `Users/<name>/` that only they (and admins) can open;
+- a **database**: a catalog named after them with the schemas `raw`, `silver` and `gold`. They own it, so they can create tables in it. Nobody else (except admins) sees it.
+  If the name is already a catalog it becomes `<name>_2`; an SQL keyword gets `_db` (`select` -> `select_db`).
+
+To share: **Catalog > a catalog, schema or table > Permissions > Share**. That grants `USE CATALOG`, `USE SCHEMA` and `SELECT` in one step (SQL `GRANT` works too).
+Shared data appears under **Shared with me**. New users have no access to `main` until an admin shares it.
 
 For local-only use without login: `litebricks serve --no-auth` (refused on non-loopback hosts).
 Data lives in `./lb_data` (override with `--home` or `$LITEBRICKS_HOME`). Node is only needed to build the UI.

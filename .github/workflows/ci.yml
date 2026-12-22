@@ -44,6 +44,33 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  browser:
+    # A real browser against a real server with an empty data folder (frontend/e2e).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install -e .
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+          npm run e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results
+          path: frontend/test-results
+
   docker:
     # Starts the non-prod stack and the three example databases, then runs the demo happy path against them (end-to-end test).
     runs-on: ubuntu-latest

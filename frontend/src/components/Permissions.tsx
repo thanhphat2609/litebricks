@@ -15,6 +15,7 @@ export default function Permissions({ type, name }: { type: 'catalog' | 'schema'
   const grants = useAsync(() => api.get<{ privilege_assignments: Grant[] }>(`/api/2.1/unity-catalog/permissions/${type}/${name}`), [type, name])
   const principals = useAsync(() => api.get<{ principals: { name: string; kind: string }[] }>('/api/2.0/principals'), [])
   const [who, setWho] = useState('')
+  const [write, setWrite] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -26,6 +27,18 @@ export default function Permissions({ type, name }: { type: 'catalog' | 'schema'
       setPicked([]); grants.reload()
     } catch (e) { setErr(errMsg(e)) } finally { setBusy(false) }
   }
+
+  const share = async () => {
+    setBusy(true); setErr(null)
+    try { await api.post(`/api/2.1/unity-catalog/permissions/${type}/${name}/share`, { principal: who, write }); grants.reload() }
+    catch (e) { setErr(errMsg(e)) } finally { setBusy(false) }
+  }
+
+  const people = <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="principal">
+    <option value="">Select a person or group…</option>
+    <option value="account users">account users (everyone)</option>
+    {(principals.data?.principals ?? []).map((p) => <option key={p.name} value={p.name}>{p.name} ({p.kind.toLowerCase()})</option>)}
+  </select>
 
   const list = grants.data?.privilege_assignments ?? []
   return (
@@ -45,13 +58,19 @@ export default function Permissions({ type, name }: { type: 'catalog' | 'schema'
           </tbody>
         </table>
       )}
-      <h4>Grant access</h4>
+      {type !== 'connection' && <>
+        <h4>Share</h4>
+        <div className="row wrap share">
+          {people}
+          <select value={write ? 'write' : 'read'} onChange={(e) => setWrite(e.target.value === 'write')} aria-label="access">
+            <option value="read">can read</option><option value="write">can read and change</option>
+          </select>
+          <button className="primary" disabled={!who || busy} onClick={share}>Share</button>
+        </div>
+      </>}
+      <h4>{type === 'connection' ? 'Grant access' : 'Or grant single privileges'}</h4>
       <div className="row wrap">
-        <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="principal">
-          <option value="">Select principal…</option>
-          <option value="account users">account users (everyone)</option>
-          {(principals.data?.principals ?? []).map((p) => <option key={p.name} value={p.name}>{p.name} ({p.kind.toLowerCase()})</option>)}
-        </select>
+        {people}
         <div className="checks">
           {VALID[type].map((p) => (
             <label key={p}><input type="checkbox" checked={picked.includes(p)}
@@ -60,7 +79,7 @@ export default function Permissions({ type, name }: { type: 'catalog' | 'schema'
         </div>
         <button className="primary" disabled={!who || !picked.length || busy} onClick={() => change(who, picked, [])}>Grant</button>
       </div>
-      <p className="hint">Reading a table needs <code>USE CATALOG</code>, <code>USE SCHEMA</code> and <code>SELECT</code> (inherited downward).</p>
+      <p className="hint">Reading a table needs <code>USE CATALOG</code>, <code>USE SCHEMA</code> and <code>SELECT</code> (inherited downward). Share grants all three.</p>
     </div>
   )
 }

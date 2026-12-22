@@ -24,3 +24,7 @@ admin_token
 # Generated, machine-specific compose files (infrastructure/scripts/gen_queues.py)
 docker-compose.queues.generated.yml
 docker-compose.workers.generated.yml
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/
