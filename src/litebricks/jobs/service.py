@@ -37,6 +37,7 @@ from .queue import RUN_ACTIVE, TaskQueue
 from .worker import Worker
 
 if TYPE_CHECKING:
+    from ..notebooks.host import NotebookHost
     from ..runtime import Runtime
 
 DDL = """
@@ -118,7 +119,8 @@ class JobService:
         self.store.register_ddl("CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_yaml ON jobs(yaml_path)"
                                 " WHERE yaml_path IS NOT NULL;")
         self.queue = TaskQueue(self.store, self.settings.lease_seconds)
-        self.worker: Worker | None = None       # the worker inside this process, if any
+        self.worker: Worker | None = None       # the workers inside this process, if any
+        self.notebook_host: "NotebookHost | None" = None
         self._lock = threading.Lock()
         self._upkeep: threading.Thread | None = None
         self._stop = threading.Event()
@@ -132,15 +134,18 @@ class JobService:
             self._upkeep = threading.Thread(
                 target=self._upkeep_loop, args=(tick_seconds, scheduler), name="lb-upkeep", daemon=True)
             self._upkeep.start()
-        self._ensure_worker()
+        self.ensure_workers()
 
-    def _ensure_worker(self) -> None:
+    def ensure_workers(self) -> None:
+        from ..notebooks.host import NotebookHost
         if self.settings.execution != "local":
             return
         with self._lock:
             if self.worker is None and not self._closed:
                 self.worker = Worker(self.rt, list(self.settings.queues), self.settings.max_parallel_tasks)
                 self.worker.start()
+                self.notebook_host = NotebookHost(self.rt, self.settings.max_notebooks)
+                self.notebook_host.start()
 
     def shutdown(self) -> None:
         """Tasks running in this process go back to the queue and continue after the next start."""
@@ -149,6 +154,7 @@ class JobService:
         self._stop.set()
         if self.worker:
             self.worker.stop()
+            self.notebook_host.stop()
         if self._upkeep:
             self._upkeep.join(timeout=5)
             self._upkeep = None
@@ -405,7 +411,7 @@ class JobService:
             if "UNIQUE" in str(e):
                 raise Conflict("This scheduled run was already created") from None
             raise
-        self._ensure_worker()
+        self.ensure_workers()
         if self.worker:
             self.worker.wake()
         self.store.audit(p.name, "RUN_JOB", jid, detail={"run_id": rid, "trigger": trigger})
@@ -546,6 +552,7 @@ class JobService:
             wait_for = min(tick_seconds, max(0.5, self.queue.lease_seconds / 3))
             try:
                 self.queue.maintain()
+                self.rt.notebooks.maintain(self.queue.lease_seconds)
                 if scheduler:
                     self.tick()
             except Exception:  # noqa: BLE001

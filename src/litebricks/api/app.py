@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import __version__
 from ..errors import LiteBricksError
 from ..runtime import Runtime
-from .routers import sql_jobs, uc
+from .routers import notebooks, sql_jobs, uc
 
 log = logging.getLogger("litebricks")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "ui" / "static"
@@ -55,6 +55,7 @@ def create_app(rt: Runtime, run_scheduler: bool = True) -> FastAPI:
 
     app.include_router(uc.router)
     app.include_router(sql_jobs.router)
+    app.include_router(notebooks.router)
 
     index = STATIC_DIR / "index.html"
     if index.is_file():

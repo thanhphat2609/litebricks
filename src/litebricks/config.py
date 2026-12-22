@@ -19,6 +19,8 @@ ENV_QUEUES = "LITEBRICKS_QUEUES"
 ENV_DUCKDB_MEMORY = "LITEBRICKS_DUCKDB_MEMORY_LIMIT"
 ENV_DUCKDB_THREADS = "LITEBRICKS_DUCKDB_THREADS"
 ENV_PARALLEL_TASKS = "LITEBRICKS_MAX_PARALLEL_TASKS"
+ENV_NOTEBOOKS = "LITEBRICKS_MAX_NOTEBOOKS"
+ENV_NOTEBOOK_IDLE = "LITEBRICKS_NOTEBOOK_IDLE_MINUTES"
 ENV_LEASE_SECONDS = "LITEBRICKS_LEASE_SECONDS"
 _QUEUE_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 _MEMORY_RE = re.compile(r"^\d+(\.\d+)?\s*([KMGT]i?B|B)$", re.IGNORECASE)
@@ -53,6 +55,8 @@ class Settings:
     execution: str = "local"         # "local": the server also runs tasks; "queue": only `litebricks worker` processes do
     queues: tuple = ("etl", "heavy")  # the first one is the default
     max_parallel_tasks: int = 4      # tasks at the same time in the server's own worker
+    max_notebooks: int = 8           # open notebooks at the same time in the server's own worker
+    notebook_idle_minutes: int = 30  # an unused notebook gives its memory back after this time
     lease_seconds: float = 30.0      # a worker silent for this long is dead and its tasks are queued again
     query_timeout_seconds: int = 300
     auth_disabled: bool = False
@@ -117,6 +121,8 @@ def _engine_settings(overrides: dict) -> None:
         "duckdb_memory_limit": (env.get(ENV_DUCKDB_MEMORY) or "").strip() or None,
         "duckdb_threads": _number(ENV_DUCKDB_THREADS, int, 1),
         "max_parallel_tasks": _number(ENV_PARALLEL_TASKS, int, 1),
+        "max_notebooks": _number(ENV_NOTEBOOKS, int, 1),
+        "notebook_idle_minutes": _number(ENV_NOTEBOOK_IDLE, int, 1),
         "lease_seconds": _number(ENV_LEASE_SECONDS, float, 1),
     }
     for key, value in found.items():
@@ -125,6 +131,8 @@ def _engine_settings(overrides: dict) -> None:
     if overrides.get("execution", "local") not in ("local", "queue"):
         raise ValueError(f"{ENV_EXECUTION} must be 'local' or 'queue', got '{overrides['execution']}'")
     for q in overrides.get("queues", ()):
+        if q == "interactive":
+            raise ValueError(f"{ENV_QUEUES}: 'interactive' is always there, for open notebooks; do not list it")
         if not _QUEUE_RE.match(q):
             raise ValueError(f"{ENV_QUEUES}: invalid queue name '{q}' (lower-case letters, digits and '-')")
     if not _MEMORY_RE.match(overrides.get("duckdb_memory_limit", "2GB")):

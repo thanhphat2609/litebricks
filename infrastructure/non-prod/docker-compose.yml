@@ -93,6 +93,18 @@ services:
       LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_HEAVY_DUCKDB_MEM:-3GB}
       LITEBRICKS_DUCKDB_THREADS: 2
 
+  # Open notebooks: each one is a process that keeps its variables, so it needs memory. Closed after 30 minutes without use.
+  worker-interactive:
+    <<: *worker
+    command: ["worker", "--queue", "interactive", "--concurrency", "${LB_NOTEBOOKS:-4}"]
+    cpus: ${LB_NOTEBOOK_CPUS:-2}
+    mem_limit: ${LB_NOTEBOOK_MEM:-4g}
+    memswap_limit: ${LB_NOTEBOOK_MEM:-4g}
+    environment:
+      <<: *worker-env
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_NOTEBOOK_DUCKDB_MEM:-1GB}
+      LITEBRICKS_DUCKDB_THREADS: 2
+
 networks:
   default:
     name: litebricks-net      # example-sources/docker-compose.yml joins this network

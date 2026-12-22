@@ -39,6 +39,8 @@ The server only queues job tasks (`LITEBRICKS_EXECUTION=queue`). The `worker-etl
 each with a **hard** CPU/RAM limit and its own concurrency (`LB_ETL_*`, `LB_HEAVY_*` in `.env`). A job task picks its queue in the UI; `etl` is the default.
 If a worker dies, its tasks go back to the queue after 30 seconds and another worker (or the restarted one) runs them again, so writes must be safe to
 repeat. To add a queue, copy a `worker-*` block in `docker-compose.yml` and add the name to `LITEBRICKS_QUEUES` in `.env`.
+`worker-interactive` runs open notebooks: `LB_NOTEBOOKS` (4) at once, limits in `LB_NOTEBOOK_*`. Notebooks share this container's memory, so raise
+`LB_NOTEBOOK_MEM` together with their number.
 Without Docker, `litebricks serve` runs tasks itself and needs no worker.
 
 **How many workers?** Set `LB_ETL_WORKERS` / `LB_HEAVY_WORKERS` in `.env` (or `docker compose up -d --scale worker-heavy=3`).
@@ -82,6 +84,6 @@ The generated file replaces the sizes of `worker-etl` / `worker-heavy`. Put cust
 
 ## Caveats
 
-- CI builds the image and starts the non-prod stack plus the three example databases, then runs the demo path through the API. with the queue workers, and kills a worker to
+- CI builds the image and starts the non-prod stack plus the three example databases, then runs the demo path through the API with the queue workers, and kills a worker to
   check that it is replaced. **Not run anywhere yet:** the `prod/multi-vm` files (only `docker compose config` is checked) and Docker Desktop on Windows. On a Docker machine start with `docker compose up -d --build` in `non-prod` and check `docker compose ps` for `healthy`.
 - A job is an OS process inside the `litebricks` container with the server's file access (see the security notes in the README).

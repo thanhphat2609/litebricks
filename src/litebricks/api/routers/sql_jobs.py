@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from ... import __version__
 from ...catalog.models import Principal
 from ...errors import BadRequest, NotFound, PermissionDenied
+from ...notebooks.service import QUEUE as NOTEBOOK_QUEUE
 from ...runtime import Runtime
 from ..deps import current_principal, get_rt
 
@@ -399,17 +400,22 @@ def audit(limit: int = Query(200, ge=1, le=5000), p: Principal = Depends(current
 @router.get("/api/2.0/compute")
 def compute(p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
     s = rt.settings
+    status = rt.jobs.queue.status([*s.queues, NOTEBOOK_QUEUE])
+    open_notebooks = rt.notebooks.counts()
+    for q in status["queues"]:
+        if q["name"] == NOTEBOOK_QUEUE:
+            q.update(waiting=open_notebooks.get("QUEUED", 0), running=open_notebooks.get("RUNNING", 0))
     return {
         "engines": [
             {"name": "DuckDB", "role": "SQL warehouse", "version": duckdb.__version__,
              "threads": s.duckdb_threads, "memory_limit": s.duckdb_memory_limit,
              "query_timeout_seconds": s.query_timeout_seconds},
-            {"name": "Polars", "role": "DataFrame engine (job SDK)", "version": pl.__version__},
+            {"name": "Polars", "role": "Python data work", "version": pl.__version__},
             {"name": "delta-rs", "role": "Delta Lake table format", "version": deltalake.__version__},
         ],
         "python": sys.version.split()[0], "platform": platform.platform(),
         "execution": s.execution, "default_queue": s.default_queue,
-        **rt.jobs.queue.status(list(s.queues)),
+        **status,
         "active_runs": len([r for r in rt.jobs.list_runs(p, None, 200) if r["status"] in ("PENDING", "RUNNING")]),
         "data_home": str(s.home) if p.is_admin else None,
     }

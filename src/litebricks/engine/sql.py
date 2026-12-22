@@ -38,6 +38,8 @@ from ..config import norm_ident
 from ..storage import is_remote
 from ..errors import (AlreadyExists, BadRequest, LiteBricksError, NotFound, PermissionDenied,
                       UnsupportedSql)
+from .merge import merge
+from .volume_copy import copy_to_volume
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
@@ -71,9 +73,20 @@ class QueryResult:
 
 
 @dataclass
+class Frame:
+    """A result of an earlier notebook cell (Polars or Arrow) that SQL can read by name."""
+    data: Any
+    sources: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Ctx:
     catalog: str | None = None
     schema: str | None = None
+    frames: dict[str, Frame] = field(default_factory=dict)      # lower-case name -> frame; they win over tables
+    keep: bool = False                  # keep the full result of a query in ``result``, not only the rows shown
+    result: pa.Table | None = None
+    sources: list[str] = field(default_factory=list)            # tables read by the last query
 
 
 @dataclass
@@ -221,18 +234,20 @@ class SqlService:
     # ------------------------------------------------------------------ public API
     def execute(self, p: Principal, sql: str, catalog: str | None = None, schema: str | None = None,
                 limit: int | None = None, entity_type: str = "SQL", entity_id: str | None = None,
-                record: bool = True) -> QueryResult:
-        """Run one or more statements; returns the result of the last one."""
+                record: bool = True, ctx: Ctx | None = None) -> QueryResult:
+        """Run one or more statements; returns the result of the last one. ``ctx`` keeps USE and frames between calls."""
         qid = uuid.uuid4().hex
         started = time.perf_counter()
         started_at = utcnow()
-        ctx = Ctx(catalog and norm_ident(catalog, "catalog"), schema and norm_ident(schema, "schema"))
+        if ctx is None:
+            ctx = Ctx(catalog and norm_ident(catalog, "catalog"), schema and norm_ident(schema, "schema"))
         status, error, result = "FINISHED", None, None
         try:
             statements = split_statements(sql)
             if not statements:
                 raise BadRequest("Empty SQL statement")
             for st in statements:
+                ctx.result, ctx.sources = None, []
                 result = self._run_statement(p, st, ctx, limit, qid, entity_type, entity_id)
             result.session = {"catalog": ctx.catalog, "schema": ctx.schema}
             return result
@@ -323,11 +338,12 @@ class SqlService:
         if isinstance(tree, exp.Drop):
             return self._drop(p, tree, ctx)
         if isinstance(tree, exp.Merge):
-            raise UnsupportedSql("MERGE INTO is not supported yet. Use DELETE/UPDATE/INSERT, "
-                                 "or lb.write_table(..., mode='overwrite') from a job.")
+            return merge(self, p, tree, ctx, entity_type, entity_id or qid)
+        if isinstance(tree, exp.Copy):
+            return copy_to_volume(self, p, tree, ctx, entity_type, entity_id or qid)
         raise UnsupportedSql(
             f"Unsupported statement type '{type(tree).__name__}'. Supported: SELECT/WITH/VALUES, "
-            "CREATE TABLE [AS], CREATE VIEW, INSERT, UPDATE, DELETE, TRUNCATE, DROP, DESCRIBE, SHOW, USE, "
+            "CREATE TABLE [AS], CREATE VIEW, INSERT, UPDATE, DELETE, MERGE, COPY ... TO a volume, TRUNCATE, DROP, DESCRIBE, SHOW, USE, "
             "GRANT/REVOKE, OPTIMIZE, VACUUM, RESTORE and catalog/schema/volume DDL.")
 
     # ------------------------------------------------------------------ name helpers
@@ -369,8 +385,7 @@ class SqlService:
                 continue
             host = lit.find_ancestor(exp.Table)  # only file references in FROM, never ordinary strings
             if host is not None and not isinstance(host.this, exp.Identifier):
-                real, root = self._volume_path(ev, lit.this)
-                st.volume_dirs.append(root)
+                real, root = self._volume_path(ev, lit.this, st)
                 lit.replace(exp.Literal.string(real))
         for fn in tree.find_all(exp.Anonymous):
             if fn.name.lower() in DENIED_FUNCTIONS:
@@ -382,11 +397,19 @@ class SqlService:
             if t.this.quoted and not t.db and not t.catalog and ("/" in t.name or "\\" in t.name):
                 # FROM 'path/to/file' : a file reference, not a catalog table
                 if t.name.lower().startswith("/volumes/"):
-                    real, root = self._volume_path(ev, t.name)
-                    st.volume_dirs.append(root)
+                    real, root = self._volume_path(ev, t.name, st)
                     t.set("this", exp.to_identifier(real, quoted=True))
                 continue
             if not t.db and not t.catalog and t.name.lower() in ctes:
+                continue
+            frame = ctx.frames.get(t.name.lower()) if not t.db and not t.catalog else None
+            if frame is not None:
+                internal = st.aliases.setdefault((t.name.lower(), "frame"), f"__lb_{len(st.aliases)}")
+                st.datasets[internal] = frame.data
+                st.sources.extend(frame.sources)
+                alias = t.args.get("alias")
+                t.replace(exp.Table(this=exp.to_identifier(internal), alias=alias.copy() if alias is not None
+                                    else exp.TableAlias(this=exp.to_identifier(t.name))))
                 continue
             full = self._table_name(t, ctx)
             c, s, _ = full.split(".")
@@ -424,7 +447,7 @@ class SqlService:
                 st.datasets[internal] = self.tables.arrow_dataset(info, ver)
             t.replace(exp.Table(this=exp.to_identifier(internal), alias=alias))
 
-    def _volume_path(self, ev: Evaluator, path: str) -> tuple[str, str]:
+    def _volume_path(self, ev: Evaluator, path: str, st: "_BindState") -> tuple[str, str]:
         """(real path, volume root) for a /Volumes path, checking READ VOLUME."""
         m = _VOL_RE.match(path.replace("\\", "/"))
         if not m:
@@ -440,6 +463,8 @@ class SqlService:
         if is_remote(location):   # blob volume: query the local mirror
             location = self.settings.storage.volume_local(location).as_posix()
         root = location.replace("\\", "/").rstrip("/")
+        st.volume_dirs.append(root)
+        st.sources.append(f"volume:{info.full_name}")
         return (f"{root}/{rel}" if rel else root), root
 
     # ------------------------------------------------------------------ DuckDB plumbing
@@ -468,6 +493,15 @@ class SqlService:
         timer.start()
         return timer
 
+    def _run_bound(self, bound: _Bound, sql: str) -> list[tuple]:
+        con = self._connect(bound)
+        timer = self._with_timeout(con)
+        try:
+            return con.execute(sql).fetchall()
+        finally:
+            timer.cancel()
+            con.close()
+
     def _arrow(self, bound: _Bound) -> pa.Table:
         sql = bound.tree.sql(dialect="duckdb")
         con = self._connect(bound)
@@ -483,10 +517,15 @@ class SqlService:
         cap = self.settings.max_result_rows
         limit = cap if not limit else max(1, min(int(limit), cap))
         bound = self._bind_top(p, tree, ctx)
+        ctx.sources = bound.sources
         sql = bound.tree.sql(dialect="duckdb")
         con = self._connect(bound)
         timer = self._with_timeout(con)
         try:
+            if ctx.keep:
+                ctx.result = con.sql(sql).to_arrow_table()
+                con.register("__lb_result", ctx.result)
+                sql = "SELECT * FROM __lb_result"
             cur = con.execute(sql)
             cols = [{"name": d[0], "type": str(d[1])} for d in (cur.description or [])]
             rows = cur.fetchmany(limit + 1)

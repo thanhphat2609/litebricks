@@ -143,8 +143,7 @@ def test_semicolon_and_comment_inside_literal(rt, admin):
 
 
 def test_unsupported_statements_rejected(rt, admin, people):
-    for q in ["MERGE INTO people USING people s ON people.id=s.id WHEN MATCHED THEN DELETE",
-              "ATTACH 'x.db'", "COPY people TO 'x.csv'", "INSTALL httpfs", "PRAGMA version",
+    for q in ["ATTACH 'x.db'", "COPY people TO 'x.csv'", "INSTALL httpfs", "PRAGMA version",
               "SET threads=1", "CREATE MACRO m() AS 1"]:
         with pytest.raises((UnsupportedSql, BadRequest)):
             sql(rt, admin, q)

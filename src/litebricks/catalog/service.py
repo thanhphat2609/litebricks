@@ -466,11 +466,8 @@ class CatalogService:
                 self._rmtree(Path(info.storage_location), self.settings.volumes_dir)
         self.store.audit(p.name, "DELETE_VOLUME", fn)
 
-    def resolve_volume_path(self, p: Principal, volume_path: str, write: bool = False) -> Path:
-        """Map ``/Volumes/<cat>/<schema>/<vol>/<rel>`` to a real path after a privilege check.
-
-        Raises if the relative part escapes the volume root.
-        """
+    def volume_target(self, p: Principal, volume_path: str, write: bool = False) -> tuple[VolumeInfo, str]:
+        """The volume and the path inside it for ``/Volumes/<cat>/<schema>/<vol>/<rel>``, after a privilege check."""
         raw = volume_path.replace("\\", "/")
         m = re.match(r"^/Volumes/([^/]+)/([^/]+)/([^/]+)(?:/(.*))?$", raw, re.IGNORECASE)
         if not m:
@@ -484,6 +481,11 @@ class CatalogService:
         ev.require("WRITE VOLUME" if write else "READ VOLUME", "VOLUME", fn)
         if ".." in rel.split("/"):
             raise PermissionDenied("Path escapes the volume root")
+        return info, rel
+
+    def resolve_volume_path(self, p: Principal, volume_path: str, write: bool = False) -> Path:
+        """Map a ``/Volumes/...`` path to a real local path. Raises if it escapes the volume root."""
+        info, rel = self.volume_target(p, volume_path, write)
         if is_remote(info.storage_location):   # blob volume: work on a local mirror (uploaded back after writes)
             return self.settings.storage.volume_local(info.storage_location, rel, write=write)
         root = Path(info.storage_location)
@@ -599,6 +601,8 @@ class CatalogService:
             try:
                 if name.startswith("connection:"):          # an external database a job read from
                     return ev.has("USE CONNECTION", "CONNECTION", name[len("connection:"):])
+                if name.startswith("volume:"):              # files in a volume
+                    return ev.can_access("READ VOLUME", "VOLUME", name[len("volume:"):])
                 return ev.can_access("SELECT", "TABLE", name)
             except Exception:
                 return False
