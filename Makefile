@@ -1,9 +1,10 @@
-.PHONY: setup api web build test test-azure e2e lint lint-api format up down screenshots docs
+.PHONY: setup api web build test test-azure test-postgres e2e lint lint-api format up down screenshots docs
 PY ?= $(if $(wildcard .venv/bin/python),$(CURDIR)/.venv/bin/python,python3)
 RUFF ?= $(if $(wildcard .venv/bin/ruff),$(CURDIR)/.venv/bin/ruff,ruff)
 NONPROD = infrastructure/non-prod
 # the group that may use the Docker socket (0 with Docker Desktop)
 DOCKER_GID ?= $(shell stat -Lc %g /var/run/docker.sock 2>/dev/null || echo 0)
+TEST_POSTGRES ?= postgresql://litebricks:litebricks@127.0.0.1:5432/litebricks
 BACKUPS ?= $(CURDIR)/backups
 
 setup: ## install everything for development into .venv and node_modules
@@ -20,6 +21,9 @@ test: ## backend tests + web type check
 	cd apps/web && npm run typecheck
 test-azure: ## the backend tests with all data on Azurite (start it first: see docs/getting-started/development.md)
 	cd apps/api && LITEBRICKS_TEST_AZURE=all $(PY) -m pytest -o addopts="" -q -n auto
+test-postgres: ## the same with the catalog in Postgres too (needs Azurite and Postgres, see development.md)
+	cd apps/api && LITEBRICKS_TEST_AZURE=all LITEBRICKS_TEST_POSTGRES=$(TEST_POSTGRES) \
+		$(PY) -m pytest -o addopts="" -q -n auto
 e2e:  ## browser tests (needs `make build` and `litebricks` on the PATH)
 	cd apps/web && npm run e2e
 lint: lint-api ## what CI checks: structure (file length, codemap, links), ruff, prettier

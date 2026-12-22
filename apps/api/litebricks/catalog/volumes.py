@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 from pathlib import Path
 
 from ..config import is_within, norm_ident
@@ -11,7 +10,7 @@ from ..errors import AlreadyExists, BadRequest, NotFound, PermissionDenied
 from ..storage import is_remote
 from .models import Principal, VolumeInfo
 from .names import split_name
-from .store import utcnow
+from .store import INTEGRITY, utcnow
 
 
 class Volumes:
@@ -40,7 +39,7 @@ class Volumes:
                 " comment, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
                 (c, s, v, vtype, location, p.name, comment, now, now),
             )
-        except sqlite3.IntegrityError:
+        except INTEGRITY:
             raise AlreadyExists(f"Volume '{c}.{s}.{v}' already exists") from None
         if is_remote(location):
             self.settings.storage.fs("volumes").mkdirs(self.settings.storage.volume_relative(location))

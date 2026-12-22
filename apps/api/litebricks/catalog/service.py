@@ -45,8 +45,9 @@ class CatalogService(Principals, Containers, Tables, Volumes, Grants):
             notebook).
             """
             rows = self.store.query(
-                f"SELECT {other} AS name, entity_type, path, cell, MAX(rowid) AS n FROM lineage"
-                f" WHERE {this}=? AND {other} != '' GROUP BY {other}, entity_type ORDER BY name",
+                f"SELECT {other} AS name, entity_type, path, cell FROM lineage WHERE id IN"
+                f" (SELECT MAX(id) FROM lineage WHERE {this}=? AND {other} != '' GROUP BY {other}, entity_type)"
+                " ORDER BY name",
                 (fn,),
             )
             home = f"Users/{p.name}/"

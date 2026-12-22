@@ -3,6 +3,7 @@ import sqlite3
 import uuid
 
 import polars as pl
+import psycopg2
 import pytest
 
 from litebricks.runtime import Runtime
@@ -10,6 +11,32 @@ from litebricks.runtime import Runtime
 # LITEBRICKS_TEST_AZURE=all runs the WHOLE suite with Delta data on Azure Blob (Azurite or a real account; see
 # test_storage.py), one blob prefix per test, removed afterwards.
 AZURE_ALL = os.environ.get("LITEBRICKS_TEST_AZURE") == "all"
+# LITEBRICKS_TEST_POSTGRES=postgresql://user@host/db runs the WHOLE suite with the metastore in Postgres, one new
+# database per test.
+POSTGRES = os.environ.get("LITEBRICKS_TEST_POSTGRES")
+
+
+@pytest.fixture(autouse=True)
+def new_metastore(monkeypatch):
+    """The next Runtime gets an empty catalog in Postgres. Call it for another one. Without Postgres it does nothing:
+    each data folder has its own.
+    """
+    if not POSTGRES:
+        yield lambda: None
+        return
+    server, names = psycopg2.connect(POSTGRES), []
+    server.autocommit = True
+
+    def make() -> None:
+        names.append(f"lbtest_{uuid.uuid4().hex[:12]}")
+        server.cursor().execute(f"CREATE DATABASE {names[-1]}")
+        monkeypatch.setenv("LITEBRICKS_METASTORE_URL", f"{POSTGRES.rpartition('/')[0]}/{names[-1]}")
+
+    make()
+    yield make
+    for name in names:
+        server.cursor().execute(f"DROP DATABASE {name} WITH (FORCE)")
+    server.close()
 
 
 @pytest.fixture

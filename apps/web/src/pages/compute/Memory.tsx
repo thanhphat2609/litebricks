@@ -1,11 +1,6 @@
 import { Link } from "react-router-dom";
 import { fmtBytes, fmtDuration, Time } from "../../components/ui";
 
-export interface Machine {
-  cpus: number;
-  memory_total: number | null;
-  memory_available: number | null;
-}
 export interface HeavyTask {
   run_id: string;
   task_key: string;
@@ -17,18 +12,11 @@ export interface HeavyTask {
   ended_at: string | null;
 }
 
-/** Memory is what one VM runs out of first: how much is left, and which tasks need the most. */
-export default function Memory({ machine: m, heaviest }: { machine: Machine; heaviest: HeavyTask[] }) {
-  const used = m.memory_total && m.memory_available != null ? m.memory_total - m.memory_available : null;
+/** Which tasks need the most memory: it is what a machine runs out of first. */
+export default function Memory({ heaviest }: { heaviest: HeavyTask[] }) {
   return (
     <>
       <h3>Memory</h3>
-      {used != null && (
-        <p className="load">
-          {fmtBytes(used)} of {fmtBytes(m.memory_total!)} in use on this machine ({m.cpus} CPUs)
-          <meter min={0} max={m.memory_total!} high={m.memory_total! * 0.85} value={used} aria-label="memory in use" />
-        </p>
-      )}
       <div className="scroll-x">
         <table className="plain">
           <thead>

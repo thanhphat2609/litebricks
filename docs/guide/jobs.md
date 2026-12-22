@@ -18,7 +18,7 @@ Tasks that do not wait for each other run at the same time. Everything is set in
 
 Each task waits in a **queue** (`etl` by default, `heavy` for big ones; choose it per task) until a worker of that queue has a free slot.
 Runs over the job's *max concurrent runs* wait their turn. If a worker dies, its task is queued again after 30 seconds, so **writes must be safe to repeat**
-(replace or `MERGE`, not only append). Open notebooks use their own queue, `interactive`. **Compute** shows for each queue how many tasks run and wait and how long they waited in the last day, how much memory the machine has left, and which tasks used the most.
+(replace or `MERGE`, not only append). Open notebooks use their own queue, `interactive`. **Compute** shows for each queue how many tasks run and wait and how long they waited in the last day, how much memory each machine has left, and which tasks used the most.
 
 ![Compute: queues, memory and workers](../images/ui-compute.png)
 

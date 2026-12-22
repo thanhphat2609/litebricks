@@ -13,7 +13,7 @@ Set `LITEBRICKS_STORAGE_URI=az://<container>[/<prefix>]` and **everything durabl
 | A real storage account (plain Blob, hierarchical namespace off) | `AZURE_STORAGE_CONNECTION_STRING`; or `AZURE_STORAGE_ACCOUNT_NAME` with `AZURE_STORAGE_ACCOUNT_KEY` or `AZURE_STORAGE_SAS_TOKEN`; or only the name, to use the VM's managed identity |
 
 The whole backend suite passes on Azurite. **A real account and a managed identity are not tested yet.** Limits: a volume is mirrored to the server when used, at most 2000 files or 2 GB;
-the live log of a running task is on the worker that runs it, and is uploaded when the task ends; external volumes must be local folders.
+the log of a task is uploaded when the task ends (with Postgres every few seconds); external volumes must be local folders.
 
 ## Limits and queues
 
@@ -54,5 +54,15 @@ This memory comes on top of the memory of the workers: plan `LB_PYTHON_MEM` time
 | `LITEBRICKS_ADMIN_EMAIL`, `LITEBRICKS_ALLOWED_EMAIL_DOMAINS`, `LITEBRICKS_ALLOWED_EMAILS` | who becomes admin, and who may sign in |
 | `LITEBRICKS_PUBLIC_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for Google, see [Sign-in](sign-in.md) |
 | `LITEBRICKS_HOME` (or `--home`) | the data folder, `./lb_data` by default |
+
+## Several VMs
+
+The compose files of [Many VMs](../infrastructure/multi-vm.md) set these.
+
+| Variable | Meaning |
+|---|---|
+| `LITEBRICKS_METASTORE_URL` | `postgresql://user:password@host:5432/database?sslmode=require`: catalog and queue in Postgres, the same on every VM. Empty = SQLite in the data folder. Needs `LITEBRICKS_STORAGE_URI` when there is more than one VM |
+| `LITEBRICKS_SECRET_KEY_FILE` | the key for saved passwords, the same on every VM. Empty = `<home>/secret.key`, made when needed |
+| `LITEBRICKS_VM` | the name of the machine on the Compute page; the host name by default |
 
 `litebricks serve --no-auth` switches sign-in off. It is refused unless the server listens only on this computer.

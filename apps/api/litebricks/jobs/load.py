@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import time
 from datetime import UTC, datetime, timedelta
 
 
 class Load:
     def status(self, queues: list[str]) -> dict:
         """What the Compute page shows: live workers, and per queue how many tasks wait and run."""
-        now = time.time()
+        now = self.store.now()
         limit = now - self.lease_seconds
         workers = [
             {
@@ -19,6 +18,7 @@ class Load:
                 "concurrency": w["concurrency"],
                 "started_at": w["started_at"],
                 "running": w["running"],
+                **{k: w[k] for k in ("cpus", "memory_total", "memory_available")},
             }
             for w in self.store.query(
                 "SELECT w.*, (SELECT COUNT(*) FROM task_runs t WHERE t.worker=w.id AND t.status='RUNNING')"
@@ -51,8 +51,13 @@ class Load:
             )
         }
         names = list(dict.fromkeys([*queues, *(q for w in workers for q in w["queues"])]))
+        machines = {
+            w["host"]: {"name": w["host"], **{k: w.pop(k) for k in ("cpus", "memory_total", "memory_available")}}
+            for w in workers
+        }
         return {
             "workers": workers,
+            "machines": list(machines.values()),
             "queues": [
                 {
                     "name": q,

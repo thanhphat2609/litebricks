@@ -1,7 +1,7 @@
 """Composition root: builds every service from a Settings object.
 
 The API server creates one Runtime for its lifetime; the user-facing SDK builds one from
-``$LITEBRICKS_HOME`` inside job subprocesses. Both open the same SQLite metastore.
+``$LITEBRICKS_HOME`` inside job subprocesses. Both open the same metastore.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ class Runtime:
     def __init__(self, settings: Settings):
         self.settings = settings
         settings.storage.ensure_ready()
-        self.store = Metastore(settings.metastore_path)
+        self.store = Metastore(settings.metastore_path, settings.metastore_url)
         self.catalog = CatalogService(settings, self.store)
         from .catalog.personal import PersonalDatabases
 
@@ -65,3 +65,4 @@ class Runtime:
         """Stop the scheduler and kill any running job subprocesses."""
         self.jobs.shutdown()
         self.settings.storage.flush_uploads()
+        self.store.close()

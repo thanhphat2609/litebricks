@@ -12,6 +12,7 @@
 name: litebricks-nonprod
 
 x-worker-env: &worker-env
+  LITEBRICKS_VM: this-computer
   LITEBRICKS_HOME: /data
   LITEBRICKS_QUEUES: ${LITEBRICKS_QUEUES:-etl,heavy}
   LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env (see .env.example)}
@@ -45,6 +46,7 @@ services:
     ports:
       - "127.0.0.1:${LB_PORT:-8000}:8000"
     environment:
+      LITEBRICKS_VM: this-computer
       LITEBRICKS_HOME: /data
       LITEBRICKS_EXECUTION: queue
       LITEBRICKS_QUEUES: ${LITEBRICKS_QUEUES:-etl,heavy}

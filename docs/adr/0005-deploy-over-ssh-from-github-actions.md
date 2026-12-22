@@ -15,6 +15,8 @@ Nothing deploys until the variable `PROD_DEPLOY_ENABLED` is `true`. GitHub needs
 
 | Name | Kind | Value |
 |---|---|---|
+| `PROD_WORKER_HOSTS` | secret | the worker VMs, separated by commas; empty = none |
+| `POSTGRES_PASSWORD` | secret | the catalog and the queue of the master; letters and digits only |
 | `PROD_VM_HOST`, `PROD_SSH_USER`, `PROD_SSH_PRIVATE_KEY`, `PROD_SSH_KNOWN_HOSTS` | secret | how GitHub reaches the VM |
 | `LITEBRICKS_SECRET_KEY` | secret | encrypts saved connection passwords; made once, **back it up** |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secret | [Google Sign-In](../operations/sign-in.md) |
@@ -26,4 +28,4 @@ Nothing deploys until the variable `PROD_DEPLOY_ENABLED` is `true`. GitHub needs
 
 `infrastructure/prod/scripts/github-placeholders.sh` creates all of them with placeholder values and deploys switched off.
 
-**Consequences.** Still to build: a one-VM production compose file, reading the secret key from the environment (today it is a file), and a backup before each release. A deploy restarts the workers, and a running task is queued again.
+**Consequences.** Still to build: the workflow, which writes the secret key to a file on each VM, updates the master before the workers, and makes a backup before each release. A deploy restarts the workers, and a running task is queued again.

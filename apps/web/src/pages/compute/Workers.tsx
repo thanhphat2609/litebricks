@@ -9,6 +9,7 @@ export default function Workers({ workers }: { workers: WorkerInfo[] }) {
         <thead>
           <tr>
             <th>Worker</th>
+            <th>Machine</th>
             <th>Queues</th>
             <th>Busy</th>
             <th>Started</th>
@@ -20,6 +21,7 @@ export default function Workers({ workers }: { workers: WorkerInfo[] }) {
               <td>
                 <code>{w.id}</code>
               </td>
+              <td>{w.host}</td>
               <td>{w.queues.join(", ")}</td>
               <td>
                 {w.running} of {w.concurrency}
@@ -29,7 +31,7 @@ export default function Workers({ workers }: { workers: WorkerInfo[] }) {
           ))}
           {!workers.length && (
             <tr>
-              <td colSpan={4} className="muted">
+              <td colSpan={5} className="muted">
                 No worker is running.
               </td>
             </tr>

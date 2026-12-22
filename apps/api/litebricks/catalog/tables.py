@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
 
 from ..config import norm_ident
@@ -10,7 +9,7 @@ from ..errors import AlreadyExists, BadRequest, NotFound, PermissionDenied
 from ..storage import is_remote
 from .models import Principal, TableInfo
 from .names import split_name
-from .store import utcnow
+from .store import INTEGRITY, utcnow
 
 
 class Tables:
@@ -68,7 +67,7 @@ class Tables:
                     now,
                 ),
             )
-        except sqlite3.IntegrityError:
+        except INTEGRITY:
             raise AlreadyExists(f"Table '{c}.{s}.{t}' already exists") from None
         self.store.audit(
             p.name, f"CREATE_{table_type}_TABLE" if table_type != "VIEW" else "CREATE_VIEW", f"{c}.{s}.{t}"

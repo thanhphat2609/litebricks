@@ -169,6 +169,6 @@ database. It is recorded by itself, also through Python cells, and shows the not
 
 - **Not Spark:** DuckDB runs SQL and Polars does DataFrames; there is no PySpark API.
 - **Every load reads the whole table** here to keep the demo simple. For an incremental load, add a `WHERE` to the source query and `MERGE` the result.
-- **Single machine:** fine for GB-scale. Queues and workers share one VM; more VMs are designed ([Many VMs](../infrastructure/multi-vm.md)) but **not built**.
+- **Single machine:** fine for GB-scale. The demo uses one VM; jobs can also run on [other VMs](../infrastructure/multi-vm.md). A single query always runs on one.
 - **Notebooks are OS processes:** privileges are enforced for SQL and the API, but Python code runs with the server's file access.
 - **No TLS built in:** put it behind HTTPS (Caddy in `infrastructure/prod/multi-vm/master`) for anything beyond localhost.

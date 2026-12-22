@@ -11,9 +11,11 @@ infrastructure/
     .env.example
     example-sources/           demo source databases (MySQL shop, PostgreSQL crm, SQL Server erp), their init SQL,
                                the demo notebooks, and verify.py (runs the happy path through the API)
-  prod/multi-vm/               production = master VM + worker VMs (there is no single-VM prod file)
-    master/                    API/UI/scheduler + Postgres + Caddy (HTTPS): docker-compose.yml, Caddyfile, .env.example
-    worker/                    docker-compose.yml with several queue workers on one VM, .env.example
+  prod/multi-vm/               production = master VM + worker VMs
+    master/                    web app, API, scheduler, notebooks, Postgres, Caddy (HTTPS): docker-compose.yml, Caddyfile, .env.example
+    worker/                    one container per queue: docker-compose.yml, .env.example
+    verify.py                  CI: kills one of two workers during a job
+  prod/scripts/                sandbox-firewall.sh (every VM), github-placeholders.sh
   scripts/gen_queues.py        optional: sizes one worker per queue from the machine's CPU/RAM/disk
 ```
 
@@ -54,19 +56,7 @@ Parallel tasks per queue = workers x concurrency (`LB_*_CONCURRENCY`). The scrip
 
 ## Prod
 
-Production is a master VM plus one or more worker VMs: see [Many VMs](multi-vm.md).
-
-```bash
-# CI: docker build -f infrastructure/docker/Dockerfile -t <registry>/litebricks:<tag> . && docker push ...
-cd infrastructure/prod/multi-vm/master && cp .env.example .env && docker compose up -d     # master VM
-cd infrastructure/prod/multi-vm/worker && cp .env.example .env && docker compose up -d     # each worker VM (several queues per VM)
-```
-
-Backup the master's `lb_data` volume (holds **`secret.key`**; without it stored connection passwords are unrecoverable) and the Postgres volume:
-
-```bash
-docker run --rm -v litebricks-master_lb_data:/data -v "$PWD":/backup alpine tar czf /backup/lb_data-$(date +%F).tgz -C /data .
-```
+Production is a master VM and one or more worker VMs. The steps are in [Many VMs](multi-vm.md), the state of things in [Production](../operations/production.md).
 
 ## Queues sized from the machine (optional)
 
@@ -85,5 +75,4 @@ The generated file replaces the sizes of `worker-etl` / `worker-heavy`. Put cust
 ## Caveats
 
 - CI builds the image and starts the non-prod stack plus the three example databases, then runs the demo path through the API with the queue workers, and kills a worker to
-  check that it is replaced. **Not run anywhere yet:** the `prod/multi-vm` files (only `docker compose config` is checked) and Docker Desktop on Windows. On a Docker machine start with `docker compose up -d --build` in `non-prod` and check `docker compose ps` for `healthy`.
-- A job is an OS process inside the `litebricks` container with the server's file access (see [Production](../operations/production.md)).
+  check that it is replaced. It also starts the `prod/multi-vm` files, with one computer as a master and two workers. **Not run anywhere yet:** real separate VMs, Azure, and Docker Desktop on Windows. On a Docker machine start with `docker compose up -d --build` in `non-prod` and check `docker compose ps` for `healthy`.

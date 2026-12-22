@@ -65,7 +65,11 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `catalog/personal.py` | Everyone's own database with `raw`, `silver` and `gold` |
 | `catalog/principals.py` | Users, groups and access tokens |
 | `catalog/service.py` | Joins the parts below into one object; lineage, audit, query history |
-| `catalog/store.py` | SQLite-backed metastore. One connection per operation (WAL mode), explicit transactions |
+| `catalog/store.py` | The metastore as the rest of the code uses it: `query`, `execute`, `tx`, audit and lineage |
+| `catalog/store_schema.py` | The tables of the catalog |
+| `catalog/sqlite.py` | The metastore in SQLite, for one VM |
+| `catalog/postgres.py` | The metastore in Postgres, for several VMs: translates the SQL, keeps connections, one writer at a time |
+| `catalog/transfer.py` | Copies a metastore between Postgres and a SQLite file, for backup and restore |
 | `catalog/tables.py` | The records of tables and views. Their data is read and written in `engine/tables.py` |
 | `catalog/volumes.py` | Volumes: folders for files, reached as `/Volumes/<catalog>/<schema>/<volume>/...` |
 
@@ -109,6 +113,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `jobs/definitions.py` | Create, change, list and delete jobs |
 | `jobs/leases.py` | The worker's side of the queue: claim a task, keep it, report the result; and take back tasks of lost workers |
 | `jobs/load.py` | How busy the queues are, and which tasks used the most memory (for the Compute page) |
+| `jobs/logs.py` | The log of a task: a file on its machine, copied to Azure Blob so that every machine can show it |
 | `jobs/memory.py` | The memory of a process and of the machine, from `/proc` |
 | `jobs/pipeline.py` | Pipeline definitions as YAML files in the workspace (the source of truth for a job) |
 | `jobs/process.py` | Starting and stopping the OS processes that run user code (job tasks and open notebooks) |
@@ -213,7 +218,8 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | File | What it does |
 |---|---|
 | `pages/compute/Engines.tsx` | DuckDB, Polars and delta-rs: versions and limits |
-| `pages/compute/Memory.tsx` | Memory of the machine, and the tasks that used the most |
+| `pages/compute/Machines.tsx` | One row per VM: what runs there and its memory |
+| `pages/compute/Memory.tsx` | The tasks that used the most memory |
 | `pages/compute/Queues.tsx` | Slots, waiting tasks and waiting time per queue |
 | `pages/compute/Workers.tsx` | The running workers |
 

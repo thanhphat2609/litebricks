@@ -11,19 +11,18 @@ was killed), the task goes back to the queue. Results are only accepted from the
 worker that was thought dead cannot overwrite the result of the one that replaced it. A task can therefore run twice:
 writes must be repeatable.
 
-Every change is one ``BEGIN IMMEDIATE`` transaction on SQLite, so there is no special "master" process.
+Every change is one transaction, and the metastore lets one writer in at a time, so no process has a special role: any
+worker, on any machine, can take the next step.
 """
 
 from __future__ import annotations
 
 import json
-import sqlite3
-import time
 
 from ..catalog.store import Metastore, utcnow
 from .leases import Leases
 from .load import Load
-from .queue_schema import DDL, RUN_ACTIVE, RUN_COLUMNS, TASK_ACTIVE, TASK_COLUMNS
+from .queue_schema import DDL, RUN_ACTIVE, RUN_COLUMNS, TASK_ACTIVE, TASK_COLUMNS, WORKER_COLUMNS
 
 
 class TaskQueue(Leases, Load):
@@ -33,6 +32,7 @@ class TaskQueue(Leases, Load):
         store.register_ddl(DDL)
         store.ensure_columns("task_runs", TASK_COLUMNS)
         store.ensure_columns("job_runs", RUN_COLUMNS)
+        store.ensure_columns("workers", WORKER_COLUMNS)
         store.register_ddl(
             "CREATE INDEX IF NOT EXISTS idx_task_runs_status ON task_runs(status);"
             "CREATE INDEX IF NOT EXISTS idx_job_runs_status ON job_runs(status);"
@@ -100,7 +100,7 @@ class TaskQueue(Leases, Load):
             self._admit(c, run["job_id"])
         return keys
 
-    def _admit(self, c: sqlite3.Connection, job_id: str) -> None:
+    def _admit(self, c, job_id: str) -> None:
         """Start waiting runs of a job, oldest first, up to its max_concurrent_runs."""
         job = c.execute("SELECT max_concurrent_runs n FROM jobs WHERE id=?", (job_id,)).fetchone()
         running = c.execute(
@@ -113,7 +113,7 @@ class TaskQueue(Leases, Load):
             c.execute("UPDATE job_runs SET status='RUNNING', started_at=? WHERE id=?", (utcnow(), r["id"]))
             self._advance(c, r["id"])
 
-    def _advance(self, c: sqlite3.Connection, run_id: str) -> None:
+    def _advance(self, c, run_id: str) -> None:
         """Queue the tasks whose dependencies are done, skip those that cannot run, and finish the run after its last
         task.
         """
@@ -162,7 +162,7 @@ class TaskQueue(Leases, Load):
                     c.execute(
                         "UPDATE task_runs SET status='QUEUED', queued_at=?, available_at=?"
                         " WHERE run_id=? AND task_key=?",
-                        (time.time(), time.time(), run_id, key),
+                        (self.store.now(), self.store.now(), run_id, key),
                     )
         final = set(state.values())
         if final & set(TASK_ACTIVE):
@@ -172,7 +172,7 @@ class TaskQueue(Leases, Load):
         else:
             self._finish(c, run, "FAILED" if final & {"FAILED", "TIMED_OUT"} else "SUCCESS", None)
 
-    def _finish(self, c: sqlite3.Connection, run: sqlite3.Row, status: str, message: str | None) -> None:
+    def _finish(self, c, run: dict, status: str, message: str | None) -> None:
         c.execute(
             "UPDATE job_runs SET status=?, ended_at=?, message=COALESCE(?, message) WHERE id=?",
             (status, utcnow(), message, run["id"]),

@@ -36,6 +36,8 @@ def audit(
 def compute(p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
     s = rt.settings
     status = rt.jobs.queue.status([*s.queues, NOTEBOOK_QUEUE])
+    this = {"name": s.vm, **machine(), "server": True}
+    machines = [this, *({**m, "server": False} for m in status["machines"] if m["name"] != s.vm)]
     open_notebooks = rt.notebooks.counts()
     for q in status["queues"]:
         if q["name"] == NOTEBOOK_QUEUE:
@@ -64,7 +66,7 @@ def compute(p: Principal = Depends(current_principal), rt: Runtime = Depends(get
         "execution": s.execution,
         "default_queue": s.default_queue,
         **status,
-        "machine": machine(),
+        "machines": machines,
         "heaviest": rt.jobs.queue.heaviest(None if p.is_admin else list(p.names)),
         "active_runs": len([r for r in rt.jobs.list_runs(p, None, 200) if r["status"] in ("PENDING", "RUNNING")]),
         "data_home": str(s.home) if p.is_admin else None,

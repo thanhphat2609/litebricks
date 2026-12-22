@@ -23,6 +23,7 @@ def _worker(args) -> int:
     import threading
 
     from .config import load_settings
+    from .engine.sql.query import clean_spill
     from .jobs.worker import Worker
     from .notebooks.host import NotebookHost
     from .notebooks.service import QUEUE
@@ -54,6 +55,7 @@ def _worker(args) -> int:
     for w in workers:
         w.start()
     prepare(rt)
+    clean_spill(settings.home)
     print(
         f"LiteBricks worker {workers[0].id}: queues {', '.join(queues)}, {args.concurrency} task(s) at a time",
         flush=True,
@@ -82,7 +84,7 @@ def _backup(args) -> int:
             print("It contains the key for saved passwords and the admin token: keep it as safe as a password")
             uri = settings.storage_uri
         else:
-            uri = backup.restore(Path(args.file), settings.home)["storage_uri"]
+            uri = backup.restore(Path(args.file), settings)["storage_uri"]
             print(f"Restored to {settings.home}")
         if uri:
             print(f"Tables, notebooks and logs are in {uri} and not in this file")

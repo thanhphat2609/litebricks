@@ -19,8 +19,8 @@ class Grants:
         now = utcnow()
         with self.store.tx() as conn:
             conn.executemany(
-                "INSERT OR IGNORE INTO grants(securable_type, securable_name, principal, privilege,"
-                " granted_by, granted_at) VALUES (?,?,?,?,?,?)",
+                "INSERT INTO grants(securable_type, securable_name, principal, privilege,"
+                " granted_by, granted_at) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
                 [(stype, fn, grantee, x, p.name, now) for x in privs],
             )
         self.store.audit(p.name, "GRANT", fn, detail={"to": grantee, "privileges": privs})

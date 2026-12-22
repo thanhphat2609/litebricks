@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import shutil
 import signal
-import socket
 import subprocess
 import uuid
 from contextlib import suppress
@@ -16,9 +15,8 @@ if TYPE_CHECKING:
     from ..config import Settings
 
 
-def worker_id(name: str | None = None, suffix: str = "") -> tuple[str, str]:
-    """(host name, unique id of this worker)."""
-    host = socket.gethostname()
+def worker_id(host: str, name: str | None = None, suffix: str = "") -> tuple[str, str]:
+    """(name of the machine, unique id of this worker)."""
     return host, (name or os.environ.get("LITEBRICKS_WORKER_ID") or f"{host}-{uuid.uuid4().hex[:6]}") + suffix
 
 

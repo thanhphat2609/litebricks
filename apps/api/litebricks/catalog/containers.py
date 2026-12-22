@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
 
 from ..config import norm_ident
@@ -10,7 +9,7 @@ from ..errors import AlreadyExists, Conflict, NotFound
 from .models import CatalogInfo, Principal, SchemaInfo
 from .names import split_name
 from .permissions import METASTORE_NAME
-from .store import utcnow
+from .store import INTEGRITY, utcnow
 
 
 class Containers:
@@ -25,7 +24,7 @@ class Containers:
                 "INSERT INTO catalogs(name, owner, comment, created_at, updated_at) VALUES (?,?,?,?,?)",
                 (n, p.name, comment, now, now),
             )
-        except sqlite3.IntegrityError:
+        except INTEGRITY:
             if if_not_exists:
                 return self._catalog(n)
             raise AlreadyExists(f"Catalog '{n}' already exists") from None
@@ -93,7 +92,7 @@ class Containers:
                 "INSERT INTO schemas(catalog, name, owner, comment, created_at, updated_at) VALUES (?,?,?,?,?,?)",
                 (c, s, p.name, comment, now, now),
             )
-        except sqlite3.IntegrityError:
+        except INTEGRITY:
             if if_not_exists:
                 return self._schema(c, s)
             raise AlreadyExists(f"Schema '{c}.{s}' already exists") from None

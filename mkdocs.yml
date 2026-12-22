@@ -27,7 +27,7 @@ nav:
       - Codemap: architecture/codemap.md
   - Infrastructure:
       - Overview: infrastructure/overview.md
-      - Many VMs (design): infrastructure/multi-vm.md
+      - Many VMs: infrastructure/multi-vm.md
   - Operations:
       - Settings: operations/settings.md
       - Benchmark: operations/benchmark.md
@@ -44,5 +44,6 @@ nav:
       - "0006 Repository structure": adr/0006-repository-structure.md
       - "0007 Python in containers": adr/0007-python-cells-in-containers.md
       - "0008 Writes as a stream": adr/0008-writes-as-a-stream-and-compaction.md
+      - "0009 Postgres for several VMs": adr/0009-postgres-for-several-vms.md
   - Roadmap: roadmap.md
   - First plan (history): research/first-plan.md

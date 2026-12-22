@@ -31,7 +31,7 @@ Without `make` (Windows): copy `.env.example` to `.env` in `infrastructure/non-p
 ```mermaid
 flowchart LR
   user([Browser]) --> api[LiteBricks server<br/>pages, API, scheduler]
-  api --> meta[(SQLite metastore<br/>catalog, jobs, task queue)]
+  api --> meta[(Metastore: SQLite or Postgres<br/>catalog, jobs, task queue)]
   etl[Worker: etl] --> meta
   heavy[Worker: heavy] --> meta
   nb[Worker: interactive<br/>open notebooks] --> meta

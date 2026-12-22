@@ -28,6 +28,12 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: litebricks, POSTGRES_PASSWORD: litebricks }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U litebricks" --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,6 +56,12 @@ jobs:
       - name: Whole backend suite again with Delta tables on Azure Blob
         working-directory: apps/api
         run: LITEBRICKS_TEST_AZURE=all python -m pytest -o addopts="" -q -n auto
+      - name: And once more with the catalog and the queue in Postgres, as on several VMs
+        working-directory: apps/api
+        env:
+          LITEBRICKS_TEST_AZURE: all
+          LITEBRICKS_TEST_POSTGRES: postgresql://litebricks:litebricks@127.0.0.1:5432/litebricks
+        run: python -m pytest -o addopts="" -q -n auto
 
   frontend:
     runs-on: ubuntu-latest
@@ -110,6 +122,9 @@ jobs:
           cp infrastructure/prod/multi-vm/master/.env.example infrastructure/prod/multi-vm/master/.env
           docker compose --project-directory infrastructure/prod/multi-vm/master -f infrastructure/prod/multi-vm/master/docker-compose.yml config -q
           python3 infrastructure/scripts/gen_queues.py --queues etl:2,heavy:1 --mem-gb 16 --cpus 8 --dry-run
+          cd infrastructure/prod/multi-vm/worker
+          python3 ../../../scripts/gen_queues.py --target worker-vm --queues etl:2,heavy:1 --mem-gb 32 --cpus 8
+          docker compose -f docker-compose.workers.generated.yml config -q
       - name: Build and start LiteBricks (non-prod compose)
         working-directory: infrastructure/non-prod
         run: |
@@ -177,3 +192,74 @@ jobs:
         run: |
           docker compose -f infrastructure/non-prod/docker-compose.yml logs --tail 200 litebricks worker-etl worker-heavy worker-interactive
           docker compose -f infrastructure/non-prod/example-sources/docker-compose.yml logs --tail 100
+
+  multi-vm:
+    # A master and two worker "VMs" from the prod compose files. They share only Postgres and the blob storage (Azurite).
+    # One of them is killed in the middle of a job; the other one must finish it.
+    runs-on: ubuntu-latest
+    env:
+      DIR: infrastructure/prod/multi-vm
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -q -f infrastructure/docker/Dockerfile -t litebricks:local .
+      - name: Keys, addresses and the storage
+        run: |
+          IP=$(hostname -I | cut -d' ' -f1)
+          echo "IP=$IP" >> "$GITHUB_ENV"
+          docker run -d --name azurite -p "$IP:10000:10000" mcr.microsoft.com/azure-storage/azurite:3.35.0 \
+            azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+          sudo mkdir -p /etc/litebricks
+          openssl rand -base64 32 | tr '+/' '-_' | sudo tee /etc/litebricks/secret.key > /dev/null
+          sudo chown 10001 /etc/litebricks/secret.key && sudo chmod 400 /etc/litebricks/secret.key
+          password=$(openssl rand -hex 24)
+          azurite=$(grep '^AZURE_STORAGE_CONNECTION_STRING=' infrastructure/non-prod/.env.example)
+          for vm in master worker; do
+            cp $DIR/$vm/.env.example $DIR/$vm/.env
+            {
+              echo "LB_IMAGE=litebricks:local"
+              echo "LB_DOMAIN=localhost"
+              echo "LB_PRIVATE_IP=$IP"
+              echo "LB_MASTER_IP=$IP"
+              echo "POSTGRES_PASSWORD=$password"
+              echo "DOCKER_GID=$(stat -Lc %g /var/run/docker.sock)"
+              echo "AZURE_STORAGE_ACCOUNT_NAME="
+              printf '%s\n' LB_NOTEBOOK_CPUS=1 LB_ETL_CPUS=1 LB_HEAVY_CPUS=1 LB_PYTHON_CPUS=1   # a small runner
+              echo "${azurite/azurite:10000/$IP:10000}"
+            } >> $DIR/$vm/.env
+          done
+      - name: Python cells may not reach the private network
+        run: sudo infrastructure/prod/scripts/sandbox-firewall.sh
+      - name: Master
+        working-directory: infrastructure/prod/multi-vm/master
+        run: docker compose up -d --wait --wait-timeout 180
+      - name: Two workers
+        working-directory: infrastructure/prod/multi-vm/worker
+        run: for vm in vm-a vm-b; do LB_VM=$vm docker compose -p $vm up -d; done
+      - name: Kill one worker during a job
+        run: |
+          TOKEN=$(docker compose --project-directory $DIR/master -f $DIR/master/docker-compose.yml exec -T litebricks cat /data/admin_token)
+          python3 $DIR/verify.py --url https://localhost --token "$TOKEN" --database-ip "$IP" --workers vm-a=vm-a,vm-b=vm-b
+      - name: A backup of Postgres
+        working-directory: infrastructure/prod/multi-vm/master
+        run: |
+          docker compose exec -T litebricks litebricks backup /tmp/b
+          docker compose exec -T litebricks sh -c 'tar tzf /tmp/b/*.tgz' | sort | tee files.txt
+          grep -qx metastore.db files.txt && grep -qx secret.key files.txt
+      - name: A new master from the backup, as in the guide
+        working-directory: infrastructure/prod/multi-vm/master
+        run: |
+          TOKEN=$(docker compose exec -T litebricks cat /data/admin_token)
+          docker compose cp litebricks:/tmp/b "$RUNNER_TEMP/b"
+          docker compose down -v
+          mv "$RUNNER_TEMP"/b/*.tgz backup.tgz
+          sudo chown 10001 backup.tgz
+          docker compose run --rm -v "$PWD/backup.tgz:/backup.tgz:ro" litebricks restore /backup.tgz
+          docker compose up -d --wait --wait-timeout 180
+          curl -skf https://localhost/api/2.0/sql/statements -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/json' -d '{"statement": "SELECT n FROM main.default.moved"}' | tee answer.json
+          grep -q '\[\[42\]\]' answer.json
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          docker ps -a
+          for c in $(docker ps -aq); do docker inspect -f '== {{.Name}}' $c; docker logs --tail 80 $c 2>&1; done
