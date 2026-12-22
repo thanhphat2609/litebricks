@@ -160,7 +160,7 @@ def write(p):
 status = pathlib.Path('/proc/self/status').read_text()
 print(json.dumps({
     'found': found,
-    'env': [k for k in os.environ if k.startswith(('AZURE', 'LITEBRICKS'))],
+    'env': [k for k in os.environ if k.startswith(('AZURE', 'LITEBRICKS')) and k != 'LITEBRICKS_HOME'],
     'storage': reach('azurite', 10000) or reach(%(storage)s, 10000),
     'data': os.listdir('/data'),
     'writes': [p for p in ('/etc/x', '/data/x', '/usr/x') if write(p)],
@@ -168,7 +168,7 @@ print(json.dumps({
     'caps': [x.split()[1] for x in status.splitlines() if x.startswith('CapEff')][0],
     'pids': len([x for x in os.listdir('/proc') if x.isdigit()]) < 10,
 }))
-"""
+"""  # LITEBRICKS_HOME is a constant of the image, /data, which is empty here
 
 
 @needs_docker

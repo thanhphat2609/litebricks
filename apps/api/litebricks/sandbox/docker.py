@@ -46,7 +46,8 @@ def _docker(*args: str, timeout: float = 30) -> str:
     except (OSError, subprocess.TimeoutExpired) as e:
         log.warning("docker %s: %s", args[0], e)
         return ""
-    if r.returncode:
+    # "already": another worker was faster with the same network or removal
+    if r.returncode and "already" not in r.stderr:
         log.warning("docker %s: %s", args[0], r.stderr.strip())
     return r.stdout.strip()
 
