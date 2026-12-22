@@ -11,18 +11,25 @@ export function Engines({ names }: { names: string | null }) {
   return <span className="engines">{names.split(',').map((n) => <span key={n} className={`engine ${n.toLowerCase()}`}>{n}</span>)}</span>
 }
 
-/** Collect .py files under the user's visible workspace (admin: everything; others: their home). */
-export async function listPyFiles(me: Me): Promise<string[]> {
-  const out: string[] = []
-  const queue: [string, number][] = [[me.is_admin ? '' : me.home, 0]]
-  while (queue.length && out.length < 500) {
-    const [dir, depth] = queue.shift()!
-    let objs: WsObject[] = []
-    try { objs = (await api.get<{ objects: WsObject[] }>('/api/2.0/workspace/list', { path: dir })).objects } catch { continue }
-    for (const o of objs) {
-      if (o.type === 'DIRECTORY') { if (depth < 5) queue.push([o.path, depth + 1]) }
-      else if (o.name.endsWith('.py')) out.push(o.path)
-    }
+/** Names in lineage: sources that are not tables say what they are. */
+export const nice = (n: string) =>
+  n.startsWith('connection:') ? `${n.slice(11)} (external database)` : n.startsWith('volume:') ? `${n.slice(7)} (volume)` : n
+
+/** MANUAL -> Manual */
+export const triggerLabel = (t: string) => t[0] + t.slice(1).toLowerCase()
+
+/** The .py files under the user's visible workspace (admin: everything; others: their home). */
+export async function listPyObjects(me: Me): Promise<WsObject[]> {
+  const out: WsObject[] = []
+  let level = [me.is_admin ? '' : me.home]
+  for (let depth = 0; level.length && depth <= 5 && out.length < 500; depth++) {
+    const lists = await Promise.all(level.slice(0, 100).map((path) =>
+      api.get<{ objects: WsObject[] }>('/api/2.0/workspace/list', { path }).then((r) => r.objects).catch(() => [])))
+    const objects = lists.flat()
+    out.push(...objects.filter((o) => o.type === 'FILE' && o.name.endsWith('.py')))
+    level = objects.filter((o) => o.type === 'DIRECTORY').map((o) => o.path)
   }
-  return out.sort()
+  return out
 }
+
+export const listPyFiles = async (me: Me) => (await listPyObjects(me)).map((o) => o.path).sort()

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, Job, Me, QueueInfo, TaskDef } from '../../api'
+import Graph from '../../components/Graph'
 import Icon from '../../components/Icon'
 import { errMsg, ErrorBox, Spinner, useAsync } from '../../components/ui'
 import ParamRows, { fromParams, Param, toParams } from './ParamRows'
 import Schedule, { browserTz, ScheduleValue } from './Schedule'
 import { fileLabel, listPyFiles } from './shared'
-import TaskGraph from './TaskGraph'
+import TaskBox from './TaskBox'
 import TaskPanel from './TaskPanel'
 
 export interface EditTask extends Omit<TaskDef, 'parameters'> { params: Param[] }
@@ -86,10 +87,8 @@ export default function JobEditorPage({ me }: { me: Me }) {
       <div className="row between"><h3>Tasks</h3></div>
       <div className="job-editor">
         <div className="job-graph">
-          {tasks.length > 0 && <TaskGraph tasks={tasks} selected={selected} onSelect={setSelected} render={(t) => <>
-            <strong>{t.task_key}</strong>
-            <small className={t.file_path ? '' : 'bad-text'}>{t.file_path ? fileLabel(t.file_path) : 'choose a notebook'}</small>
-            <small>queue {t.queue}</small></>} />}
+          {tasks.length > 0 && <Graph tasks={tasks} selected={selected} onSelect={setSelected}
+            render={(t) => <TaskBox task={t} defaultQueue={compute.data?.default_queue} />} />}
           <div className="row">
             <button onClick={() => add()}><Icon name="plus" size={14} /> Add task</button>
             {task && <button onClick={() => add(task.task_key)}><Icon name="plus" size={14} /> Add task after {task.task_key}</button>}

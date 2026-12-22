@@ -95,7 +95,7 @@ export interface QueueInfo { name: string; waiting: number; running: number; slo
 export interface WorkerInfo { id: string; host: string; queues: string[]; concurrency: number; started_at: string; running: number }
 export interface Job {
   id: string; name: string; description: string | null; owner: string
-  schedule: { cron: string; timezone: string; paused: boolean } | null
+  schedule: { cron: string; timezone: string; paused: boolean } | null; next_run_at: string | null
   max_concurrent_runs: number; timeout_seconds: number | null; tasks: TaskDef[]; parameters: Record<string, any>
   yaml_path: string | null; yaml_sha: string | null
   created_at: string; updated_at: string; last_run?: { id: string; status: string; started_at: string | null; ended_at: string | null } | null

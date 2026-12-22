@@ -133,7 +133,7 @@ An open notebook is its own process that keeps its variables. **Stop** ends the 
 
 ## Jobs
 
-A job runs notebooks in the order you draw: **Jobs & Pipelines > Create job**, add tasks, choose a notebook for each and tick what it runs after.
+A job runs notebooks in the order you draw: **Jobs > Create job**, add tasks, choose a notebook for each and tick what it runs after.
 Tasks that do not wait for each other run at the same time. Everything is set in the page: schedule, parameters, and per task the queue, retries and timeout.
 
 - **Run page:** the graph with status, engines and data checks, and a log of every cell with its result.
@@ -200,7 +200,7 @@ and are redacted from query history. Using a connection needs `USE CONNECTION`; 
 | Notebooks: DuckDB and Polars cells that share results, cells on a connection, stop, restart, as job tasks | yes, with a browser test in CI |
 | Stored procedures, Spark-only SQL | **no** (clear error) |
 | Jobs: graph of notebooks made in the UI, parameters, data checks, repair run, retries, timeouts, cancel, cron + timezone, logs, run-as-owner; queues, workers, recovery from a killed worker | yes |
-| UI: categorised sidebar, Catalog Explorer, Connections, SQL Editor, Workspace editor, Jobs / Job runs, History, Compute, Admin; light / dark / system theme | yes |
+| UI: Home (recent notebooks, last runs), Workspace, Jobs and runs, Catalog with a lineage graph, Connections, SQL Editor, History, Compute, Admin; light / dark / system theme; menu folds away on a phone | yes |
 | Connections to MySQL / SQL Server / PostgreSQL / SQLite (`lb.read_sql`, `lb.connection`, `CREATE CONNECTION`), encrypted secrets | yes. CI runs the demo path (create connection, test, read, land in Delta) against real MySQL, PostgreSQL and SQL Server containers; **partitioned reads, write-back to a source and special-character passwords are verified only against SQLite** |
 | Tables, workspace, volumes and run logs on Azure Blob (Azurite) | yes: whole suite passes with `LITEBRICKS_TEST_AZURE=all`; a real storage account, a managed identity and a Codespace are **not yet tested** |
 | Docker image (`infrastructure/docker`) and non-prod compose | image built and started with its queue workers in CI, including a killed worker; several workers per queue (`--scale`) **not run on a Docker machine**; prod multi-VM files **not run** |

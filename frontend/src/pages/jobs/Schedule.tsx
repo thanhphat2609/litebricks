@@ -1,7 +1,5 @@
-const CRON_PRESETS: [string, string][] = [
-  ['Every 15 minutes', '*/15 * * * *'], ['Hourly', '0 * * * *'], ['Daily at 02:00', '0 2 * * *'],
-  ['Weekdays at 08:00', '0 8 * * 1-5'], ['Weekly (Mon 06:00)', '0 6 * * 1'],
-]
+import { CRON_PRESETS } from './cron'
+
 const TIMEZONES = ['UTC', 'Asia/Ho_Chi_Minh', 'Asia/Singapore', 'Asia/Tokyo', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney']
 export const browserTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' } }
 

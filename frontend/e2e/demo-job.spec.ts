@@ -59,10 +59,11 @@ test('the nightly demo job is made by clicking; repair runs only what failed', a
   await page.getByLabel('Schedule').selectOption({ label: 'Daily at 02:00' })
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/editor.png`, fullPage: true })
   await page.getByRole('button', { name: 'Create job' }).click()
-  await expect(page.getByText('0 2 * * *')).toBeVisible()
+  await expect(page.getByText('Daily at 02:00')).toBeVisible()
 
   await page.getByRole('button', { name: 'Run now' }).click()
   await expect(page.locator('h1')).toContainText('FAILED', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Repair run (4 tasks)' })).toBeInViewport()     // the page does not jump to the log
   await expect(node(page, 'load_products')).toContainText('FAILED')
   for (const skipped of ['clean_products', 'gold_daily_sales', 'gold_revenue_by_country']) await expect(node(page, skipped)).toContainText('SKIPPED')
   await expect(page.getByLabel('task log')).toContainText('USE CONNECTION')       // the log of the failed task is shown first

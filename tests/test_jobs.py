@@ -296,3 +296,13 @@ def test_ownership_rule_rechecked_at_run_time(rt, admin):
     script(rt, "Users/bob/evil.py", "print('pwned')")
     with pytest.raises(PermissionDenied):
         rt.jobs.run_now(alice, job["id"])
+
+
+def test_next_run_is_shown_unless_paused(rt, admin):
+    rt.workspace.write(admin, "a.py", "print(1)")
+    j = rt.jobs.create_job(admin, "nightly", [T("a", "a.py")], cron="0 2 * * *", timezone_name="Asia/Ho_Chi_Minh")
+    at = datetime.fromisoformat(j["next_run_at"])
+    assert (at.hour, at.minute, at.utcoffset().total_seconds()) == (19, 0, 0)          # 02:00 in Vietnam, in UTC
+    assert 0 < (at - datetime.now(timezone.utc)).total_seconds() <= 24 * 3600
+    assert rt.jobs.update_job(admin, j["id"], schedule_paused=True)["next_run_at"] is None
+    assert rt.jobs.create_job(admin, "by hand", [T("a", "a.py")])["next_run_at"] is None

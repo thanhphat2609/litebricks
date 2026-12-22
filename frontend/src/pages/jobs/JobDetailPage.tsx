@@ -1,20 +1,23 @@
-import { useEffect, useState } from 'react'
+import { ReactNode, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, Job, Run } from '../../api'
+import Graph from '../../components/Graph'
 import Icon from '../../components/Icon'
-import { Badge, Confirm, errMsg, ErrorBox, fmtDuration, fmtTime, KeyValues, Modal, useAsync } from '../../components/ui'
+import Menu from '../../components/Menu'
+import { Badge, Confirm, errMsg, ErrorBox, fmtDuration, KeyValues, Modal, Time, useAsync } from '../../components/ui'
 import ParamRows, { fromParams, Param, today, toParams } from './ParamRows'
-import { ACTIVE, fileLabel } from './shared'
-import TaskGraph from './TaskGraph'
+import { cronText } from './cron'
+import { ACTIVE, triggerLabel } from './shared'
+import TaskBox from './TaskBox'
 
 export default function JobDetailPage() {
   const { id = '' } = useParams()
   const nav = useNavigate()
   const job = useAsync(() => api.get<Job>(`/api/2.1/jobs/${id}`), [id])
   const runs = useAsync(() => api.get<{ runs: Run[] }>('/api/2.1/jobs/runs', { job_id: id, limit: 50 }), [id])
+  const compute = useAsync(() => api.get<{ default_queue: string }>('/api/2.0/compute'), [])
   const [del, setDel] = useState(false)
   const [params, setParams] = useState<Param[] | null>(null)
-  const [yamlText, setYamlText] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const active = (runs.data?.runs ?? []).some((r) => ACTIVE.includes(r.status))
   useEffect(() => {
@@ -39,36 +42,29 @@ export default function JobDetailPage() {
           <button onClick={() => setParams([['run_date', today()], ...toParams(j?.parameters ?? {})])}>Run with parameters…</button>
           {j?.schedule && <button onClick={togglePause}>{j.schedule.paused ? 'Resume schedule' : 'Pause schedule'}</button>}
           {j?.yaml_path ? <button disabled title={`Defined by ${j.yaml_path}: edit that file in the Workspace and sync it`}>Edit (YAML)</button>
-            : <><button onClick={() => nav(`/jobs/${id}/edit`)}>Edit</button>
-              <button onClick={async () => { try { setYamlText((await api.get<{ content: string }>(`/api/2.1/jobs/${id}/yaml`)).content) } catch (e) { setErr(errMsg(e)) } }}>Export YAML</button></>}
-          <button className="danger" onClick={() => setDel(true)}>Delete</button>
+            : <button onClick={() => nav(`/jobs/${id}/edit`)}>Edit</button>}
+          <Menu items={[{ label: 'Delete job', danger: true, onClick: () => setDel(true) }]} />
         </div></header>
       <ErrorBox error={job.error ?? err} />
       {j && <>
-        <KeyValues items={[['Owner', j.owner], ['Schedule', j.schedule ? <><code>{j.schedule.cron}</code> ({j.schedule.timezone}){j.schedule.paused ? ' — paused' : ''}</> : 'manual only'],
-          ['Parameters', Object.keys(j.parameters).length ? <code>{JSON.stringify(j.parameters)}</code> : '—'], ['Max concurrent runs', j.max_concurrent_runs], ['Created', fmtTime(j.created_at)],
-          ['Defined by', j.yaml_path ? <><Link to={`/workspace`}><code>{j.yaml_path}</code></Link> <small>version {j.yaml_sha}</small></> : 'the UI']]} />
+        <KeyValues items={[
+          ['Schedule', j.schedule ? <><span title={j.schedule.cron}>{cronText(j.schedule.cron)}</span> <small>{j.schedule.timezone}</small></> : 'By hand'],
+          ['Next run', j.schedule?.paused ? <Badge status="PAUSED" /> : <Time at={j.next_run_at} />],
+          ['Owner', j.owner], ['Created', <Time at={j.created_at} />],
+          ...(Object.keys(j.parameters).length ? [['Parameters', <code>{JSON.stringify(j.parameters)}</code>] as [string, ReactNode]] : []),
+          ...(j.max_concurrent_runs > 1 ? [['Runs at the same time', j.max_concurrent_runs] as [string, ReactNode]] : []),
+          ...(j.yaml_path ? [['Defined by', <><code>{j.yaml_path}</code> <small>version {j.yaml_sha}</small></>] as [string, ReactNode]] : []),
+        ]} />
         <h3>Tasks</h3>
-        <TaskGraph tasks={j.tasks} render={(t) => <>
-          <strong>{t.task_key}</strong>
-          <small title={t.file_path}>{fileLabel(t.file_path)}</small>
-          <small>queue {t.queue}{t.max_retries ? ` · ${t.max_retries} retries` : ''}</small>
-        </>} />
+        <Graph tasks={j.tasks} render={(t) => <TaskBox task={t} defaultQueue={compute.data?.default_queue} />} />
       </>}
       <h3>Runs</h3>
       <table className="plain"><thead><tr><th>Run</th><th>Status</th><th>Trigger</th><th>Started</th><th>Duration</th></tr></thead><tbody>
         {(runs.data?.runs ?? []).map((r) => (
-          <tr key={r.id}><td><Link to={`/jobs/runs/${r.id}`}>{r.id.slice(0, 8)}</Link></td><td><Badge status={r.status} /></td><td>{r.trigger}</td><td>{fmtTime(r.started_at ?? r.created_at)}</td><td>{fmtDuration(r.started_at, r.ended_at)}</td></tr>
+          <tr key={r.id}><td><Link to={`/jobs/runs/${r.id}`}>{r.id.slice(0, 8)}</Link></td><td><Badge status={r.status} /></td><td>{triggerLabel(r.trigger)}</td><td><Time at={r.started_at ?? r.created_at} /></td><td>{fmtDuration(r.started_at, r.ended_at)}</td></tr>
         ))}
         {runs.data && !runs.data.runs.length && <tr><td colSpan={5} className="muted">No runs yet.</td></tr>}
       </tbody></table>
-      {yamlText !== null && (
-        <Modal wide title="Pipeline YAML" onClose={() => setYamlText(null)}>
-          <p className="hint">Save this as <code>jobs/{j?.name}.yaml</code> in the Workspace and press "Sync as job" to manage the job from the file. Delete this job first.</p>
-          <pre className="code">{yamlText}</pre>
-          <div className="row end"><button onClick={() => navigator.clipboard?.writeText(yamlText)}>Copy</button><button className="primary" onClick={() => setYamlText(null)}>Close</button></div>
-        </Modal>
-      )}
       {del && <Confirm danger title="Delete job" message={`Delete job "${j?.name}" and its run history?`} onYes={remove} onNo={() => setDel(false)} />}
       {params !== null && (
         <Modal title="Run with parameters" onClose={() => setParams(null)}>

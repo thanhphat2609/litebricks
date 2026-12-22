@@ -28,7 +28,7 @@ export default function Notebook({ path, actions, onDirty }: { path: string; act
   return (
     <>
       <div className="toolbar">
-        <code className="path">{path}{nb.dirty ? ' ●' : ''}</code>
+        <strong className="nb-title" title={path}>{path.split('/').pop()!.slice(0, -NB_SUFFIX.length)}{nb.dirty ? ' ●' : ''}</strong>
         <span className={`nb-status ${status.toLowerCase()}`} title="The notebook's own process, which keeps the variables">{STATUS[status]}</span>
         <span className="grow" />
         {nb.active
