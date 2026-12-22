@@ -250,7 +250,7 @@ Nothing in this section is built yet, except where it says **exists**.
 | Sign-in | email, unverified demo mode; access tokens | Google Sign-In |
 | Jobs | DAG, retries, cron, cancel, logs, YAML sync | queues and workers (`litebricks worker`), enforced limits, waiting instead of a conflict error |
 | Notebooks | none, only `.py` files using the `litebricks` SDK | everything |
-| Ingestion | `lb.read_sql` from MySQL, PostgreSQL, SQL Server | SQL ingestion, Parquet tables, `ingestion_date` partitions |
+| Loading data | `lb.read_sql` from MySQL, PostgreSQL, SQL Server | the same from a SQL cell, and `COPY ... TO` a volume |
 | CI | backend suite (twice, once on Azurite), UI build, Docker end-to-end demo | lint, browser tests, a worker test |
 | CD | none | publish the image, deploy to Azure, roll back |
 
@@ -278,21 +278,28 @@ top = orders.group_by("customer_id").agg(pl.col("amount").sum().alias("total"))
 - A job is a notebook plus a schedule and a queue, set in the UI. Several notebooks can be chained in the existing job form.
 - YAML pipelines and the `litebricks` SDK keep working for existing jobs, but get no new features and leave the main docs and templates.
 
-### Ingestion design
+### Loading data: the user writes it in a notebook
 
-```sql
--- proposed syntax
-INGEST INTO thanh_phat.raw.orders FROM CONNECTION shop_mysql TABLE orders;
+There is no special ingestion command or feature. The user decides what to load, how, and in which format:
+
+```python
+# %% [sql shop_mysql] orders
+# SELECT * FROM orders WHERE order_ts >= '2026-12-22'
+
+# %% [sql]
+# COPY (SELECT *, DATE '2026-12-22' AS ingestion_date FROM orders)
+#   TO '/Volumes/thanh_phat/raw/files/orders' (FORMAT parquet, PARTITION_BY (ingestion_date))
 ```
 
-- Writes Parquet to `catalogs/<catalog>/raw/<table>/ingestion_date=YYYY-MM-DD/<run_id>.parquet`. Silver and gold stay Delta.
-- `ingestion_date` is the run's **scheduled** date, so a retry after midnight lands in the right partition.
-- The catalog records the live run per partition. A rerun replaces its partition, and readers never see half-written files.
-- REST APIs come later.
+- The platform supplies two small pieces: a SQL cell can run on a saved **connection** (reusing today's connection code and its
+  `USE CONNECTION` check), and `COPY ... TO` can write into a volume the user may write to.
+- Parquet with `ingestion_date` is the example we show, not a rule. `CREATE TABLE ... AS SELECT` (Delta) works too.
+- Rerun safety is the notebook author's job; the example notebook shows how to replace one day's partition.
+- REST APIs: a Python cell can call one with a normal HTTP library. Storing API keys safely comes later.
 
 ### Queues on one VM
 
-- Queues: `interactive` (notebooks), `etl` (default), `heavy`, `ingest`. A job picks one in the UI; otherwise ingestion goes to `ingest` and the rest to `etl`.
+- Queues: `interactive` (open notebooks), `etl` (default for jobs) and `heavy`. A job picks its queue in the UI.
 - Workers claim tasks from a table, send heartbeats, and only take what fits their CPU and RAM. A dead worker's task is requeued.
 - **The queue table lives in the existing SQLite metastore.** On one VM this avoids an extra service. Postgres is needed only when workers run
   on other VMs, so it moves to "Later" together with them.
@@ -304,15 +311,14 @@ INGEST INTO thanh_phat.raw.orders FROM CONNECTION shop_mysql TABLE orders;
 |---|---|---|
 | **M1** | **Queues and workers on one VM.** `litebricks worker`, routing, limits read from settings, waiting runs, requeue | 50 runs submitted at once all finish; killing a worker loses none |
 | **M2** | **My workspace, my database.** First sign-in creates the code folder **and** a catalog named after the user, with `raw`, `silver`, `gold`; sharing with `GRANT`; "My data" in the UI | a new user signs in and creates a table with no admin step; a second user cannot see it until it is shared |
-| **M3** | **SQL ingestion to Parquet.** Full load, then incremental | running the same date twice gives the same rows |
-| **M4** | **Notebooks.** DuckDB and Polars cells, engine badges, shared results, `MERGE` | the demo's raw -> silver -> gold runs in notebooks, with no YAML and no `litebricks` import |
-| **M5** | **Notebook jobs.** Schedule, queue, chain of notebooks, data checks, lineage per cell | the nightly demo job is created only by clicking in the UI |
-| **M6** | **Safe for a team.** Google Sign-In (accounts are already Gmail addresses), one container per task, backup and restore | a Python cell cannot read another user's files or any storage key |
-| **M7** | **Compute page and tuning.** Queue length, RAM per run, table compaction | results published at 1, 10 and 100 GB |
-| **M8** | **Azure demo.** One VM, a real storage account, managed identity, HTTPS | the runbook works on Azure from an empty server, deployed by CD |
-| Later | REST ingestion, Postgres and worker VMs (P11), laptop client (P8), other clouds | |
+| **M3** | **Notebooks.** DuckDB and Polars cells, engine badges, shared results, SQL cells on a connection, `COPY` to a volume, `MERGE` | the demo's load from three databases and raw -> silver -> gold runs in notebooks, with no YAML and no `litebricks` import |
+| **M4** | **Notebook jobs.** Schedule, queue, chain of notebooks, data checks, lineage per cell | the nightly demo job is created only by clicking in the UI |
+| **M5** | **Safe for a team.** Google Sign-In (accounts are already Gmail addresses), one container per task, backup and restore | a Python cell cannot read another user's files or any storage key |
+| **M6** | **Compute page and tuning.** Queue length, RAM per run, table compaction | results published at 1, 10 and 100 GB |
+| **M7** | **Azure demo.** One VM, a real storage account, managed identity, HTTPS | the runbook works on Azure from an empty server, deployed by CD |
+| Later | stored API keys, Postgres and worker VMs (P11), laptop client (P8), other clouds | |
 
-Until M6, notebooks run with the server's file access, so only trusted people may use a shared server.
+Until M5, notebooks run with the server's file access, so only trusted people may use a shared server.
 
 ### CI/CD
 
@@ -320,8 +326,8 @@ Until M6, notebooks run with the server's file access, so only trusted people ma
 |---|---|
 | Every pull request (**exists**) | backend tests, the same suite on Azurite, UI build, Docker end-to-end demo |
 | Added in M1 | lint, a worker-crash test, and the image published to GHCR when `main` is green |
-| Added in M2 and M4 | browser tests: sign in, open my database, run a notebook |
-| Added in M3, started by hand | storage tests against a **real** Azure account, so M8 brings no surprises |
-| Added in M8 | deploy the published image to the Azure VM after manual approval, check `/api/health`, return to the previous image if it fails |
+| Added in M2 and M3 | browser tests: sign in, open my database, run a notebook |
+| Added in M1, started by hand | storage tests against a **real** Azure account, so M7 brings no surprises |
+| Added in M7 | deploy the published image to the Azure VM after manual approval, check `/api/health`, return to the previous image if it fails |
 
 GitHub signs in to Azure with OIDC, so no Azure password is stored in GitHub.
