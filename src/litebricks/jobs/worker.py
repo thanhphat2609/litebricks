@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..catalog.store import utcnow
-from ..notebooks.format import is_notebook
+from ..notebooks.format import is_notebook, parse
+from ..notebooks.runner import engine_of
 from .pipeline import sha as content_sha
 from .process import kill_tree, popen, task_env, worker_id
 from .queue import Claim
@@ -172,16 +173,21 @@ class Worker:
 
     def _note_script(self, claim: Claim, path: str) -> None:
         """Remember exactly which script content this task ran (for the Admin lineage view)."""
+        sha = engines = None
         try:
-            sha = content_sha(self.rt.workspace.fs.read_bytes(path))
-        except Exception:  # noqa: BLE001 - the file check in _spawn reports a missing script properly
-            sha = None
-        self.queue.note_script(claim, claim.task["file_path"], sha)
+            data = self.rt.workspace.fs.read_bytes(path)
+            sha = content_sha(data)
+            if is_notebook(path):
+                cells = [c for c in parse(data.decode("utf-8")) if c.kind != "markdown" and c.source]
+                engines = ",".join(dict.fromkeys(engine_of(c, self.rt) for c in cells))
+        except Exception:  # noqa: BLE001 - a missing or broken file is reported when the task runs
+            pass
+        self.queue.note_script(claim, claim.task["file_path"], sha, engines)
 
     def _env(self, claim: Claim) -> dict[str, str]:
         return {**task_env(self.settings, claim.run["run_as"]),
                 "LITEBRICKS_RUN_ID": claim.run["id"], "LITEBRICKS_JOB_ID": claim.run["job_id"],
-                "LITEBRICKS_TASK_KEY": claim.key,
+                "LITEBRICKS_TASK_KEY": claim.key, "LITEBRICKS_FILE": claim.task["file_path"],
                 "LITEBRICKS_PARAMS": json.dumps({**claim.task["parameters"], **claim.run["parameters"]})}
 
     def _spawn(self, claim: Claim, ev: threading.Event, script: Path, log_path: Path) -> Outcome:

@@ -7,7 +7,7 @@ import { Kind, useNotebook } from './useNotebook'
 
 export const NB_SUFFIX = '.nb.py'
 export const isNotebook = (path: string | null) => !!path && path.toLowerCase().endsWith(NB_SUFFIX)
-const KINDS: [Kind, string][] = [['sql', 'SQL'], ['python', 'Python'], ['markdown', 'Text']]
+const KINDS: [Kind, string][] = [['sql', 'SQL'], ['python', 'Python'], ['check', 'Check'], ['markdown', 'Text']]
 const STATUS = { QUEUED: 'waiting for a free slot', RUNNING: 'running', CLOSED: 'not started' }
 
 function AddCell({ onAdd, always }: { onAdd: (k: Kind) => void; always?: boolean }) {
@@ -51,7 +51,8 @@ export default function Notebook({ path, actions, onDirty }: { path: string; act
         ))}
         <AddCell always onAdd={(k) => nb.add(nb.cells!.length, k)} />
         <p className="hint">Give a SQL cell a result name to use it in later cells: in Python it is a Polars LazyFrame.
-          SQL cells can read any Polars frame by its name. Read and write tables with SQL.</p>
+          SQL cells can read any Polars frame by its name. Read and write tables with SQL.
+          A check is a query for bad rows: any row fails the notebook. <code>:run_date</code> in SQL and <code>params["run_date"]</code> in Python give the day of the run.</p>
       </div>
     </>
   )

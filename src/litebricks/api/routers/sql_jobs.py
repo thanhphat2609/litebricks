@@ -70,6 +70,7 @@ class JobCreate(BaseModel):
     schedule: ScheduleIn | None = None
     max_concurrent_runs: int = 1
     timeout_seconds: int | None = None
+    parameters: dict = {}
 
 
 class JobUpdate(BaseModel):
@@ -79,6 +80,7 @@ class JobUpdate(BaseModel):
     schedule: ScheduleIn | None = None
     max_concurrent_runs: int | None = None
     timeout_seconds: int | None = None
+    parameters: dict | None = None
 
 
 class RunNow(BaseModel):
@@ -129,7 +131,7 @@ def create_job(body: JobCreate, p: Principal = Depends(current_principal), rt: R
         p, body.name, [t.model_dump() for t in body.tasks], body.description,
         cron=s.cron if s else None, timezone_name=s.timezone if s else "UTC",
         schedule_paused=s.paused if s else False, max_concurrent_runs=body.max_concurrent_runs,
-        timeout_seconds=body.timeout_seconds)
+        timeout_seconds=body.timeout_seconds, parameters=body.parameters)
 
 
 @router.get("/api/2.1/jobs/runs")
@@ -148,6 +150,12 @@ def cancel_run(run_id: str, p: Principal = Depends(current_principal), rt: Runti
     return rt.jobs.cancel_run(p, run_id)
 
 
+@router.post("/api/2.1/jobs/runs/{run_id}/repair")
+def repair_run(run_id: str, p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
+    """Run the failed and skipped tasks of a finished run again."""
+    return rt.jobs.repair_run(p, run_id)
+
+
 @router.get("/api/2.1/jobs/runs/{run_id}/tasks/{task_key}/log")
 def task_log(run_id: str, task_key: str, offset: int = Query(0, ge=0), p: Principal = Depends(current_principal),
              rt: Runtime = Depends(get_rt)):
@@ -164,7 +172,7 @@ def update_job(job_id: str, body: JobUpdate, p: Principal = Depends(current_prin
                rt: Runtime = Depends(get_rt)):
     f: dict = {}
     sent = body.model_fields_set
-    for k in ("name", "description", "max_concurrent_runs", "timeout_seconds"):
+    for k in ("name", "description", "max_concurrent_runs", "timeout_seconds", "parameters"):
         if k in sent:
             f[k] = getattr(body, k)
     if "tasks" in sent:

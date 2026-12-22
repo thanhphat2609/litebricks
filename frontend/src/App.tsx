@@ -4,7 +4,11 @@ import { api, ApiError, getToken, Me, setToken } from './api'
 import Icon, { IconName, Logo } from './components/Icon'
 import CatalogPage from './pages/Catalog'
 import ConnectionsPage from './pages/Connections'
-import { JobDetailPage, JobsPage, RunDetailPage, RunsPage } from './pages/Jobs'
+import JobDetailPage from './pages/jobs/JobDetailPage'
+import JobEditorPage from './pages/jobs/JobEditorPage'
+import JobsPage from './pages/jobs/JobsPage'
+import RunDetailPage from './pages/jobs/RunDetailPage'
+import RunsPage from './pages/jobs/RunsPage'
 import { AdminPage, ComputePage, HistoryPage, LoginPage } from './pages/Misc'
 import SqlEditorPage from './pages/SqlEditor'
 import WorkspacePage from './pages/Workspace'
@@ -82,10 +86,12 @@ export default function App() {
             <Route path="/catalog" element={<CatalogPage me={me} />} />
             <Route path="/connections" element={<ConnectionsPage isAdmin={me.is_admin} />} />
             <Route path="/sql" element={<SqlEditorPage me={me} />} />
-            <Route path="/jobs" element={<JobsPage me={me} />} />
+            <Route path="/jobs" element={<JobsPage />} />
             <Route path="/runs" element={<RunsPage />} />
             <Route path="/jobs/runs/:rid" element={<RunDetailPage />} />
-            <Route path="/jobs/:id" element={<JobDetailPage me={me} />} />
+            <Route path="/jobs/new" element={<JobEditorPage key="new" me={me} />} />
+            <Route path="/jobs/:id/edit" element={<JobEditorPage key="edit" me={me} />} />
+            <Route path="/jobs/:id" element={<JobDetailPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/compute" element={<ComputePage />} />
             {me.is_admin && <Route path="/admin" element={<AdminPage />} />}

@@ -607,14 +607,22 @@ class CatalogService:
             except Exception:
                 return False
 
-        up = self.store.query(
-            "SELECT DISTINCT source AS name, entity_type FROM lineage WHERE target=? AND source != '' ORDER BY name", (fn,))
-        down = self.store.query(
-            "SELECT DISTINCT target AS name, entity_type FROM lineage WHERE source=? ORDER BY name", (fn,))
+        def edges(this: str, other: str) -> list[dict]:
+            """The other side of every edge, with the notebook cell that wrote it last (if this user may open that notebook)."""
+            rows = self.store.query(
+                f"SELECT {other} AS name, entity_type, path, cell, MAX(rowid) AS n FROM lineage"
+                f" WHERE {this}=? AND {other} != '' GROUP BY {other}, entity_type ORDER BY name", (fn,))
+            home = f"Users/{p.name}/"
+            out = []
+            for r in rows:
+                show = r["path"] and (p.is_admin or r["path"].startswith(home))
+                out.append({"name": r["name"], "entity_type": r["entity_type"],
+                            "path": r["path"] if show else None, "cell": r["cell"] if show else None})
+            return out
         return {
             "table": fn,
-            "upstream": [dict(r) for r in up if visible(r["name"])],
-            "downstream": [dict(r) for r in down if visible(r["name"])],
+            "upstream": [r for r in edges("target", "source") if visible(r["name"])],
+            "downstream": [r for r in edges("source", "target") if visible(r["name"])],
         }
 
     def list_audit(self, p: Principal, limit: int = 200) -> list[dict]:

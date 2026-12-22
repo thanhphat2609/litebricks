@@ -12,7 +12,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   workers: 1,
-  use: { baseURL: `http://127.0.0.1:${port}`, screenshot: 'only-on-failure' },
+  use: { actionTimeout: 15_000, baseURL: `http://127.0.0.1:${port}`, screenshot: 'only-on-failure' },
   webServer: {
     command: `litebricks --home "${process.env.LB_E2E_HOME}" serve --port ${port}`,
     url: `http://127.0.0.1:${port}/api/health`,

@@ -45,7 +45,7 @@ print("count:", lf.collect().height, "user:", lb.current_user())
     assert "rows: 1" in log(rt, admin, run, "t")
     assert run["tasks"][0]["exit_code"] == 0
     lin = rt.catalog.get_lineage(admin, "main.default.big_orders")
-    assert lin["upstream"] == [{"name": "main.default.orders", "entity_type": "JOB"}]
+    assert lin["upstream"] == [{"name": "main.default.orders", "entity_type": "JOB", "path": None, "cell": None}]
 
 
 def test_default_param_and_task_params(rt, admin):

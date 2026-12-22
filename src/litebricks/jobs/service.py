@@ -111,7 +111,7 @@ class JobService:
         self.store = rt.store
         self.settings = rt.settings
         self.store.register_ddl(DDL)
-        self.store.ensure_columns("jobs", {"yaml_path": "TEXT", "yaml_sha": "TEXT"})
+        self.store.ensure_columns("jobs", {"yaml_path": "TEXT", "yaml_sha": "TEXT", "parameters": "TEXT"})
         self.store.ensure_columns("job_runs", {"yaml_path": "TEXT", "yaml_sha": "TEXT"})
         self.store.ensure_columns("job_tasks", {"queue": "TEXT"})
         self.store.ensure_columns("task_runs", {"script_path": "TEXT", "script_sha": "TEXT", "host": "TEXT",
@@ -238,6 +238,14 @@ class JobService:
             raise BadRequest("Task dependencies contain a cycle")
 
     @staticmethod
+    def _validate_parameters(parameters: dict | None) -> None:
+        if parameters is not None and not isinstance(parameters, dict):
+            raise BadRequest("parameters must be an object")
+        for name in parameters or {}:
+            if not re.fullmatch(r"[A-Za-z_]\w{0,63}", str(name)):
+                raise BadRequest(f"Invalid parameter name '{name}': use letters, digits and '_', starting with a letter")
+
+    @staticmethod
     def _validate_schedule(cron: str | None, tz: str) -> None:
         if cron is None:
             return
@@ -252,7 +260,7 @@ class JobService:
     def create_job(self, p: Principal, name: str, tasks: list[dict], description: str | None = None,
                    cron: str | None = None, timezone_name: str = "UTC", schedule_paused: bool = False,
                    max_concurrent_runs: int = 1, timeout_seconds: int | None = None,
-                   yaml_path: str | None = None, yaml_sha: str | None = None) -> dict:
+                   yaml_path: str | None = None, yaml_sha: str | None = None, parameters: dict | None = None) -> dict:
         name = (name or "").strip()
         if not name or len(name) > 200:
             raise BadRequest("Job name is required (max 200 chars)")
@@ -261,13 +269,14 @@ class JobService:
         self._validate_schedule(cron, timezone_name)
         if not 1 <= int(max_concurrent_runs) <= 50:
             raise BadRequest("max_concurrent_runs must be between 1 and 50")
+        self._validate_parameters(parameters)
         jid, now = uuid.uuid4().hex[:12], utcnow()
         with self.store.tx() as c:
             c.execute("INSERT INTO jobs(id, name, description, owner, cron, timezone, schedule_paused,"
-                      " max_concurrent_runs, timeout_seconds, created_at, updated_at, yaml_path, yaml_sha)"
-                      " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      " max_concurrent_runs, timeout_seconds, created_at, updated_at, yaml_path, yaml_sha, parameters)"
+                      " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (jid, name, description, p.name, cron, timezone_name, int(schedule_paused),
-                       int(max_concurrent_runs), timeout_seconds, now, now, yaml_path, yaml_sha))
+                       int(max_concurrent_runs), timeout_seconds, now, now, yaml_path, yaml_sha, json.dumps(parameters or {})))
             self._insert_tasks(c, jid, norm)
         self.store.audit(p.name, "CREATE_JOB", jid, detail={"name": name})
         return self._job(jid)
@@ -290,7 +299,7 @@ class JobService:
                          if row["cron"] else None),
             "max_concurrent_runs": row["max_concurrent_runs"], "timeout_seconds": row["timeout_seconds"],
             "created_at": row["created_at"], "updated_at": row["updated_at"],
-            "yaml_path": row["yaml_path"], "yaml_sha": row["yaml_sha"],
+            "yaml_path": row["yaml_path"], "yaml_sha": row["yaml_sha"], "parameters": _loads(row["parameters"], {}),
             "tasks": [{"task_key": t["task_key"], "file_path": t["file_path"],
                        "parameters": _loads(t["parameters"], {}), "depends_on": _loads(t["depends_on"], []),
                        "max_retries": t["max_retries"], "retry_delay_seconds": t["retry_delay_seconds"],
@@ -339,11 +348,13 @@ class JobService:
         mcr = int(fields.get("max_concurrent_runs", job["max_concurrent_runs"]))
         if not 1 <= mcr <= 50:
             raise BadRequest("max_concurrent_runs must be between 1 and 50")
+        parameters = fields.get("parameters", job["parameters"]) or {}
+        self._validate_parameters(parameters)
         with self.store.tx() as c:
             c.execute("UPDATE jobs SET name=?, description=?, cron=?, timezone=?, schedule_paused=?,"
-                      " max_concurrent_runs=?, timeout_seconds=?, updated_at=? WHERE id=?",
+                      " max_concurrent_runs=?, timeout_seconds=?, updated_at=?, parameters=? WHERE id=?",
                       (name, fields.get("description", job["description"]), cron, tz, int(bool(paused)), mcr,
-                       fields.get("timeout_seconds", job["timeout_seconds"]), utcnow(), jid))
+                       fields.get("timeout_seconds", job["timeout_seconds"]), utcnow(), json.dumps(parameters), jid))
             if tasks is not None:
                 c.execute("DELETE FROM job_tasks WHERE job_id=?", (jid,))
                 self._insert_tasks(c, jid, tasks)
@@ -397,25 +408,52 @@ class JobService:
         job = self._manageable(p, jid) if trigger == "MANUAL" else self._job(jid)
         if self._closed:
             raise Conflict("Server is shutting down")
-        if parameters is not None and not isinstance(parameters, dict):
-            raise BadRequest("parameters must be an object")
+        self._validate_parameters(parameters)
         for t in job["tasks"]:  # fail fast if a file disappeared
             self.check_script(t["file_path"], must_exist=True, owner=job["owner"])
         waiting = self.store.query_one("SELECT COUNT(*) n FROM job_runs WHERE job_id=? AND status='PENDING'", (jid,))["n"]
         if waiting >= MAX_WAITING_RUNS:
             raise Conflict(f"Job already has {waiting} runs waiting to start")
         rid = uuid.uuid4().hex[:16]
+        # the day of the run in the job's time zone; a caller may give another day to load old data again
+        at = datetime.fromisoformat(scheduled_for) if scheduled_for else datetime.now(timezone.utc)
+        run_date = at.astimezone(ZoneInfo(job["schedule"]["timezone"] if job["schedule"] else "UTC")).date().isoformat()
+        values = {"run_date": run_date, **job["parameters"], **(parameters or {})}
         try:
-            self.queue.submit(rid, job, trigger, parameters or {}, scheduled_for)
+            self.queue.submit(rid, job, trigger, values, scheduled_for)
         except Exception as e:
             if "UNIQUE" in str(e):
                 raise Conflict("This scheduled run was already created") from None
             raise
+        self._wake_workers()
+        self.store.audit(p.name, "RUN_JOB", jid, detail={"run_id": rid, "trigger": trigger})
+        return self.get_run(p, rid) if trigger == "MANUAL" else self._run(rid)
+
+    def _wake_workers(self) -> None:
         self.ensure_workers()
         if self.worker:
             self.worker.wake()
-        self.store.audit(p.name, "RUN_JOB", jid, detail={"run_id": rid, "trigger": trigger})
-        return self.get_run(p, rid) if trigger == "MANUAL" else self._run(rid)
+
+    def repair_run(self, p: Principal, rid: str) -> dict:
+        """Run only the failed, canceled and skipped tasks of a finished run again, with the same parameters."""
+        run = self.get_run(p, rid)
+        if self._closed:
+            raise Conflict("Server is shutting down")
+        if run["status"] in RUN_ACTIVE:
+            raise Conflict("The run is still active; repair it when it has ended")
+        for t in run["tasks"]:
+            if t["status"] != "SUCCESS":
+                self.check_script(self._task(run, t["task_key"])["file_path"], must_exist=True, owner=run["run_as"])
+        keys = self.queue.repair(rid)
+        if not keys:
+            raise Conflict("Nothing to repair: every task succeeded")
+        self._wake_workers()
+        self.store.audit(p.name, "REPAIR_RUN", rid, detail={"tasks": keys})
+        return self._run(rid)
+
+    @staticmethod
+    def _task(run: dict, key: str) -> dict:
+        return next(t for t in run["definition"] if t["task_key"] == key)
 
     def _run(self, rid: str) -> dict:
         row = self.store.query_one(
@@ -428,9 +466,14 @@ class JobService:
         order = {t["task_key"]: i for i, t in enumerate(definition["tasks"])}
         d["cancel_requested"] = bool(d["cancel_requested"])
         d["parameters"] = _loads(d["parameters"], {})
+        d["definition"] = definition["tasks"]           # the graph as it was when the run started
+        checks: dict[str, list[dict]] = {}
+        for r in self.store.query("SELECT task_key, name, bad_rows FROM data_checks WHERE run_id=? ORDER BY checked_at, name", (rid,)):
+            checks.setdefault(r["task_key"], []).append({"name": r["name"], "bad_rows": r["bad_rows"]})
         d["tasks"] = sorted(({k: t[k] for k in ("task_key", "status", "attempt", "started_at", "ended_at",
                                                  "exit_code", "message", "script_path", "script_sha", "host",
-                                                 "worker", "queue")} for t in tasks),
+                                                 "worker", "queue", "engines")}
+                            | {"checks": checks.get(t["task_key"], [])} for t in tasks),
                             key=lambda t: order.get(t["task_key"], 0))
         return d
 
@@ -518,9 +561,22 @@ class JobService:
                 t["writes"] = [r["target"] for r in self.store.query(
                     "SELECT DISTINCT target FROM lineage WHERE run_id=? AND task_key=? ORDER BY target",
                     (rid, t["task_key"]))]
+                t["cells"] = self._cells(rid, t["task_key"])
             run.pop("parameters", None)
+            run.pop("definition", None)
             out.append(run)
         return out
+
+    def _cells(self, rid: str, key: str) -> list[dict]:
+        """What each cell of a notebook task read and wrote."""
+        cells: dict[str, dict] = {}
+        for r in self.store.query("SELECT cell, source, target FROM lineage WHERE run_id=? AND task_key=? AND cell IS NOT NULL"
+                                  " ORDER BY rowid", (rid, key)):
+            c = cells.setdefault(r["cell"], {"cell": r["cell"], "reads": [], "writes": []})
+            for side, name in (("reads", r["source"]), ("writes", r["target"])):
+                if name and name not in c[side]:
+                    c[side].append(name)
+        return list(cells.values())
 
     # ================================================================== scheduler
     def tick(self, now: datetime | None = None) -> list[str]:

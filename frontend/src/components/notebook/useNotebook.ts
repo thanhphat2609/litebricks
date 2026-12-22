@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { errMsg } from '../ui'
 
-export type Kind = 'sql' | 'python' | 'markdown'
+export type Kind = 'sql' | 'check' | 'python' | 'markdown'
 export interface NbCell { id: string; kind: Kind; source: string; name: string | null; connection: string | null }
 export type Output =
   | { type: 'text' | 'message' | 'error'; text: string }

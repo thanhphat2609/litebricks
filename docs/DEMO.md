@@ -52,7 +52,7 @@ If port 8000 is taken set `LB_PORT=8080` in `non-prod\.env`. If a database does 
 | 3:00 | 2. A new user signs in | Their own code folder and database, with no admin step |
 | 4:00 | 3. Load: one notebook step by step | A SQL cell can run in MySQL, the next one on DuckDB |
 | 7:00 | 4. Clean and build | SQL or Polars, your choice; each cell shows its engine |
-| 10:00 | 5. Create the job and run it | The three load notebooks run at the same time |
+| 10:00 | 5. Create the nightly job by clicking, run it, repair it | The three load notebooks run at the same time; repair runs only what failed |
 | 12:00 | 6. Explore the results | Raw versus silver, gold, history and time travel |
 | 14:00 | 7. Lineage | Where did this number come from? |
 
@@ -90,7 +90,8 @@ In **Workspace** press **Import** (the arrow icon) and choose all files in `infr
 Open **load_orders** and run it cell by cell (Ctrl+Enter):
 
 1. The first cell has the badge **MySQL**: it runs in the source database and its result is called `orders`.
-2. The next cell runs on **DuckDB**. `COPY` writes `orders` to Parquet files in a volume, in one folder per `ingestion_date`.
+2. The next cell runs on **DuckDB**. `COPY` writes `orders` to a Parquet file in a volume, one folder per `ingestion_date`. `:run_date` is the day of the run,
+   so running the same day again replaces that day's file.
 3. The last cell makes the table `raw.orders` from those files.
 
 This is plain SQL that the user wrote, not a feature: change the query, the format or the table as you like. `load_customers` and `load_products` skip the files and
@@ -100,7 +101,7 @@ write a table directly. Press **Run all** in both.
 
 | Notebook | Engine | Shows |
 |---|---|---|
-| `clean_orders` | DuckDB | one row per order, tidy status, then `MERGE` into `silver.orders`: running it twice changes nothing |
+| `clean_orders` | DuckDB | one row per order, tidy status, then `MERGE` into `silver.orders`: running it twice changes nothing. A **check** cell at the end lists bad rows; there must be none |
 | `clean_customers` | DuckDB, Polars, DuckDB | SQL reads the table, plain Polars cleans it, SQL writes the result |
 | `clean_products` | DuckDB, Polars, DuckDB | the same for products |
 | `gold_daily_sales` | DuckDB | orders from MySQL with prices from SQL Server |
@@ -110,8 +111,15 @@ Open `clean_customers`: the named SQL result `changes` is a Polars LazyFrame in 
 
 ### 5. Create the job and run it
 
-**Jobs & Pipelines > Create job**: name `lakehouse_demo`, one task per notebook, with the dependencies from the picture at the top. Press **Run now** and open the run:
-the three load notebooks run at the same time, then the clean ones, then gold. Click a task to see its log, with the engine and the result of every cell.
+**Jobs & Pipelines > Create job**, name `nightly_sales`. For each notebook press **Add task**, choose the notebook (the task takes its name) and tick what it **runs after**, as in
+the picture at the top. The graph grows while you click. Under **Schedule** choose *Daily at 02:00*, then **Create job** and **Run now**.
+
+The three load notebooks run at the same time, then the clean ones, then gold. Each task shows its engines and its data checks; click a task for its log, cell by cell.
+
+**Show a failure and a repair:** as admin run `REVOKE USE CONNECTION ON CONNECTION erp_sqlserver FROM demo;`, then **Run now**. `load_products` fails and the tasks after it are
+skipped, while orders and customers finish. Grant it again and press **Repair run (4 tasks)**: only the failed and skipped tasks run again.
+
+**Load an old day again:** **Run with parameters** and change `run_date`.
 
 ### 6. Explore the results
 
@@ -137,13 +145,12 @@ SELECT count(*) FROM gold.daily_sales VERSION AS OF 0;
 ### 7. Lineage
 
 **Catalog** > `demo` > `gold` > `revenue_by_country` > **Lineage**: gold comes from the three silver tables, each silver table from its raw table, and each raw table from its source
-database. It is recorded by itself, also through Python cells. **Admin > Lineage** (admin only) shows for each run which worker ran each notebook, its version, and what it read and wrote.
+database. It is recorded by itself, also through Python cells, and shows the notebook and cell that wrote the table. **Admin > Lineage** (admin only) shows for each run which worker ran each notebook, its version, and what it read and wrote.
 
 ## Part C. Optional extras (not part of the CI check, rehearse first)
 
 - **Change the source and re-run.** Add an order in MySQL, run the job again, and silver goes from 5000 to 5001 orders:
   `docker compose exec mysql mysql -ulb -plb_pw shop -e "INSERT INTO orders VALUES (5001, 1, 1, 2, 'completed', NOW())"` (from `example-sources`).
-- **Schedule it.** In the job, add a cron schedule (for example `0 2 * * *`) and leave it paused, or resume it to show the scheduler.
 - **Permissions.** Sign in as a third user: the database `demo` is not there. As `demo`, open **Catalog > gold > Permissions > Share** and share it with them for reading:
   it appears under **Shared with me**, and `raw` stays private.
 
@@ -153,7 +160,7 @@ database. It is recorded by itself, also through Python cells. **Admin > Lineage
 |---|---|
 | Test connection fails for one database | `docker compose ps -a` in `example-sources`; the container must be `healthy` (SQL Server takes up to a minute); `docker compose logs <service>` |
 | `network litebricks-net ... could not be found` when starting the sources | Start LiteBricks first (Part A step 2) |
-| A task fails | Open the run, click the task, read the log. Fix the file in the Workspace and **Run now** again (every notebook can be run again safely) |
+| A task fails | Open the run and read the log of the failed task. Fix the notebook and press **Repair run** |
 | `CREATE CONNECTION` says it already exists | `DROP CONNECTION shop_mysql;` and create it again |
 | LiteBricks is stuck, or says it cannot reach Azure storage | `docker compose restart azurite litebricks` in `non-prod` (`docker compose ps` must show `azurite` running) |
 | Full reset | `docker compose down -v` in `non-prod` (LiteBricks data) and/or in `example-sources` (the databases), then Part A |

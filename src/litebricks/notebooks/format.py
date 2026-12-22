@@ -6,6 +6,9 @@
     # %% [sql shop_mysql] customers   a SQL cell that runs in the database of the connection "shop_mysql"
     # SELECT * FROM customers
 
+    # %% [check] no_negative_amounts   a data check: SQL that lists bad rows; any row fails the notebook
+    # SELECT * FROM an.silver.orders WHERE amount < 0
+
     # %% [python]                     a Python cell
     top = orders.group_by("customer_id").len()
 
@@ -23,7 +26,7 @@ from dataclasses import asdict, dataclass
 from ..errors import BadRequest
 
 SUFFIX = ".nb.py"
-KINDS = ("sql", "python", "markdown")
+KINDS = ("sql", "check", "python", "markdown")
 _HEAD = re.compile(r"^# %%(?:\s*\[\s*(\w+)(?:\s+(\w+))?\s*\])?\s*(.*?)\s*$")
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -32,7 +35,7 @@ _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 class Cell:
     kind: str
     source: str
-    name: str | None = None             # SQL only: the name of the result
+    name: str | None = None             # SQL: the name of the result; check: what is checked
     connection: str | None = None       # SQL only: run in this external database
 
     def __post_init__(self) -> None:
@@ -40,7 +43,7 @@ class Cell:
         self.name, self.connection = self.name or None, self.connection or None
         if self.kind not in KINDS:
             raise BadRequest(f"Unknown cell type '{self.kind}'; use {', '.join(KINDS)}")
-        if self.kind != "sql" and (self.name or self.connection):
+        if self.kind not in ("sql", "check") and self.name or self.kind != "sql" and self.connection:
             raise BadRequest("Only SQL cells have a result name or a connection")
         if self.name and (not _NAME.match(self.name) or keyword.iskeyword(self.name) or self.name.startswith("__")):
             raise BadRequest(f"Invalid result name '{self.name}': use letters, digits and '_', starting with a letter")
@@ -83,7 +86,7 @@ def parse(text: str) -> list[Cell]:
         kind = {"md": "markdown", "py": "python"}.get(kind, kind)
         if kind not in KINDS:
             raise BadRequest(f"Line {no}: unknown cell type '{kind}'; use {', '.join(KINDS)}")
-        head = (kind, name if kind == "sql" else None, connection if kind == "sql" else None)
+        head = (kind, name if kind in ("sql", "check") else None, connection if kind == "sql" else None)
     close()
     return cells
 

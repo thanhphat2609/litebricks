@@ -2,23 +2,27 @@
 
 * A named SQL cell puts its result into Python as a ``polars.LazyFrame``.
 * SQL can read every Polars frame that exists in Python by its name, before it looks for a table with that name.
+* Parameters are the dictionary ``params`` in Python and ``:name`` in SQL. ``run_date`` is always there.
 * Tables are read and written in SQL only, so permissions and lineage work without a library in the user's code.
 """
 from __future__ import annotations
 
 import ast
+import json
 import linecache
 import sys
 import traceback
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import date
 from typing import TYPE_CHECKING, Any, Callable
 
 import polars as pl
 import pyarrow as pa
 
-from ..engine.sql import Ctx, Frame, _json_safe
+from ..engine.sql import Ctx, Frame, QueryResult, _json_safe
 from ..errors import BadRequest, LiteBricksError
 from .format import Cell
+from .params import fill
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
@@ -49,7 +53,7 @@ class _Out:
 
 
 def engine_of(cell: Cell, rt: "Runtime | None" = None) -> str:
-    """Shown next to every cell: which engine runs it."""
+    """Shown next to every cell and on job runs: which engine runs it."""
     if cell.kind == "python":
         return "Polars"
     if cell.connection and rt is not None:
@@ -60,26 +64,33 @@ def engine_of(cell: Cell, rt: "Runtime | None" = None) -> str:
 
 
 class NotebookRunner:
-    def __init__(self, rt: "Runtime", user: str, entity_type: str = "NOTEBOOK", entity_id: str | None = None):
+    def __init__(self, rt: "Runtime", user: str, entity_type: str = "NOTEBOOK", entity_id: str | None = None,
+                 path: str | None = None, params: dict[str, Any] | None = None):
+        self.path = path
         self.rt, self.user = rt, user
         self.entity = (entity_type, entity_id)
         p = rt.principal(user)
         self.ctx = Ctx(rt.databases.ensure(p), "default" if p.is_admin else "raw")
-        self.vars: dict[str, Any] = {"__name__": "__main__", "__builtins__": __builtins__}
+        self.vars: dict[str, Any] = {"__name__": "__main__", "__builtins__": __builtins__,
+                                     "params": {"run_date": date.today().isoformat(), **(params or {})}}
+        self.on_check: Callable[[str, int], None] = lambda name, bad_rows: None
         self.sources: dict[str, list[str]] = {}     # variable -> tables its data came from (for lineage)
         self.count = 0
 
     # ================================================================== entry point
-    def run(self, cell: Cell, emit: Emit) -> None:
+    def run(self, cell: Cell, emit: Emit, label: str | None = None) -> None:
         """Run one cell; results go to ``emit``. Raises CellError when it fails."""
         if cell.kind == "markdown" or not cell.source.strip():
             return
         self.count += 1
+        self.rt.store.origin = (self.path, cell.name or label)      # lineage points to this cell
         try:
             if cell.kind == "python":
                 self._python(cell.source, emit)
             elif cell.connection:
                 self._remote(cell, emit)
+            elif cell.kind == "check":
+                self._check(cell, emit)
             else:
                 self._sql(cell, emit)
         except LiteBricksError as e:
@@ -89,11 +100,18 @@ class NotebookRunner:
     def _frames(self) -> dict[str, Frame]:
         return {k.lower(): Frame(v, self.sources.get(k, [])) for k, v in self.vars.items() if isinstance(v, FRAMES)}
 
-    def _sql(self, cell: Cell, emit: Emit) -> None:
-        self.ctx.frames, self.ctx.keep = self._frames(), bool(cell.name)
+    def _params(self) -> dict[str, Any]:
+        params = self.vars.get("params")
+        return params if isinstance(params, dict) else {}
+
+    def _execute(self, sql: str, keep: bool) -> QueryResult:
+        self.ctx.frames, self.ctx.keep = self._frames(), keep
         p = self.rt.principal(self.user)            # read again each time: a revoked right counts at once
-        r = self.rt.sql.execute(p, cell.source, limit=SHOWN_ROWS, entity_type=self.entity[0], entity_id=self.entity[1],
-                                ctx=self.ctx)
+        return self.rt.sql.execute(p, fill(sql, self._params()), limit=SHOWN_ROWS, entity_type=self.entity[0],
+                                   entity_id=self.entity[1], ctx=self.ctx)
+
+    def _sql(self, cell: Cell, emit: Emit) -> None:
+        r = self._execute(cell.source, bool(cell.name))
         if cell.name:
             if self.ctx.result is None:
                 raise BadRequest(f"The cell is named '{cell.name}', so its last statement must be a SELECT")
@@ -104,9 +122,22 @@ class NotebookRunner:
         elif r.message:
             emit({"type": "message", "text": r.message})
 
+    def _check(self, cell: Cell, emit: Emit) -> None:
+        """A check is a query for bad rows: it passes when there are none."""
+        r = self._execute(cell.source, True)
+        if self.ctx.result is None:
+            raise BadRequest("A check must be a SELECT that returns the bad rows")
+        bad, self.ctx.result = self.ctx.result.num_rows, None
+        name = cell.name or "check"
+        self.on_check(name, bad)
+        if bad:
+            emit({"type": "table", "columns": r.columns, "rows": r.rows, "truncated": r.truncated})
+            raise CellError(f"Check '{name}' failed: {bad} bad row{'' if bad == 1 else 's'}")
+        emit({"type": "message", "text": f"Check '{name}' passed: no bad rows"})
+
     def _remote(self, cell: Cell, emit: Emit) -> None:
         handle = self.rt.connections.open(self.rt.principal(self.user), cell.connection)
-        df = handle.read(cell.source.strip().rstrip(";"))
+        df = handle.read(fill(cell.source, self._params(), backslash=handle.type == "mysql").strip().rstrip(";"))
         if cell.name:
             self._keep(cell.name, df, [f"connection:{handle.name}"])
         self._show(df, emit)
@@ -205,7 +236,11 @@ def main(path: str) -> int:
     cells = parse(Path(path).read_text(encoding="utf-8"))
     rt = Runtime.open(os.environ.get("LITEBRICKS_HOME"), query_timeout_seconds=24 * 3600)      # the task has its own time limit
     run_id = os.environ.get("LITEBRICKS_RUN_ID")
-    runner = NotebookRunner(rt, os.environ.get("LITEBRICKS_PRINCIPAL", "admin"), "JOB" if run_id else "NOTEBOOK", run_id)
+    runner = NotebookRunner(rt, os.environ.get("LITEBRICKS_PRINCIPAL", "admin"), "JOB" if run_id else "NOTEBOOK", run_id,
+                            os.environ.get("LITEBRICKS_FILE"), json.loads(os.environ.get("LITEBRICKS_PARAMS") or "{}"))
+    if run_id:
+        task = os.environ["LITEBRICKS_TASK_KEY"]
+        runner.on_check = lambda name, bad: rt.jobs.queue.note_check(run_id, task, name, bad)
     stdout = sys.stdout
 
     def emit(out: dict) -> None:
@@ -217,7 +252,7 @@ def main(path: str) -> int:
             continue
         print(f"\n--- cell {no} | {engine_of(cell, rt)}" + (f" | {cell.name}" if cell.name else ""), flush=True)
         try:
-            runner.run(cell, emit)
+            runner.run(cell, emit, str(no))
         except CellError as e:
             print(f"\nCell {no} failed:\n{e}", flush=True)
             return 1

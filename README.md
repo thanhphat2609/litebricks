@@ -119,17 +119,27 @@ Cells share their results by name:
 Names without a database mean your own: `silver.orders` is `<you>.silver.orders`. Load data the way you like, for example one Parquet folder per day:
 
 ```sql
-COPY (SELECT *, current_date AS ingestion_date FROM orders)
-  TO '/Volumes/<you>/raw/files/orders' (FORMAT parquet, PARTITION_BY (ingestion_date), OVERWRITE_OR_IGNORE true)
+COPY orders TO '/Volumes/<you>/raw/files/orders/ingestion_date=:run_date/orders.parquet' (FORMAT parquet)
 ```
 
 An open notebook is its own process that keeps its variables. **Stop** ends the running cell, **Restart** forgets the variables, and after 30 minutes without use it is closed
 (results stay visible). The file (`orders.nb.py`) is plain text in the `# %%` format, so it works in git and in other editors. Example notebooks: [the demo](docs/DEMO.md).
 
+### Parameters and checks
+
+- **Parameters:** `:name` in SQL and `params["name"]` in Python. `run_date` (the day of the run, `2026-12-22`) is always there. For a default value write
+  `params.setdefault("country", "VN")` in a Python cell; a value set on the job wins. Parameters also work inside `'/Volumes/...'` paths.
+- **Check cells** are queries for bad rows. A check passes when there are none; otherwise it shows the rows and the notebook stops with an error.
+
 ## Jobs
 
-A job runs one or more notebooks (or `.py` files), in order of their dependencies, by hand or on a schedule: **Create job** in the notebook or in **Jobs & Pipelines**.
-The log shows every cell with its engine and result. Notebooks pass data to each other through tables.
+A job runs notebooks in the order you draw: **Jobs & Pipelines > Create job**, add tasks, choose a notebook for each and tick what it runs after.
+Tasks that do not wait for each other run at the same time. Everything is set in the page: schedule, parameters, and per task the queue, retries and timeout.
+
+- **Run page:** the graph with status, engines and data checks, and a log of every cell with its result.
+- **Repair run** runs only the failed and skipped tasks of a run again, with the same parameters.
+- **Run with parameters:** change `run_date` to load an old day again.
+- **Lineage** shows which notebook and cell wrote a table. Notebooks pass data to each other through tables.
 
 ### Queues and workers
 
@@ -189,7 +199,7 @@ and are redacted from query history. Using a connection needs `USE CONNECTION`; 
 | SQL: SELECT/WITH, CTAS, CREATE TABLE, INSERT, UPDATE, DELETE, MERGE, TRUNCATE, `COPY ... TO` a volume, views, time travel, DESCRIBE/HISTORY, RESTORE, OPTIMIZE, VACUUM, SHOW, USE, GRANT/REVOKE | yes |
 | Notebooks: DuckDB and Polars cells that share results, cells on a connection, stop, restart, as job tasks | yes, with a browser test in CI |
 | Stored procedures, Spark-only SQL | **no** (clear error) |
-| Jobs: multi-task DAG, retries, timeouts, cancel, cron + timezone, logs, run-as-owner; queues, workers, recovery from a killed worker | yes |
+| Jobs: graph of notebooks made in the UI, parameters, data checks, repair run, retries, timeouts, cancel, cron + timezone, logs, run-as-owner; queues, workers, recovery from a killed worker | yes |
 | UI: categorised sidebar, Catalog Explorer, Connections, SQL Editor, Workspace editor, Jobs / Job runs, History, Compute, Admin; light / dark / system theme | yes |
 | Connections to MySQL / SQL Server / PostgreSQL / SQLite (`lb.read_sql`, `lb.connection`, `CREATE CONNECTION`), encrypted secrets | yes. CI runs the demo path (create connection, test, read, land in Delta) against real MySQL, PostgreSQL and SQL Server containers; **partitioned reads, write-back to a source and special-character passwords are verified only against SQLite** |
 | Tables, workspace, volumes and run logs on Azure Blob (Azurite) | yes: whole suite passes with `LITEBRICKS_TEST_AZURE=all`; a real storage account, a managed identity and a Codespace are **not yet tested** |

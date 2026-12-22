@@ -35,10 +35,19 @@ CREATE TABLE IF NOT EXISTS workers (
     started_at   TEXT NOT NULL,
     heartbeat_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS data_checks (
+    run_id     TEXT NOT NULL REFERENCES job_runs(id) ON DELETE CASCADE,
+    task_key   TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    bad_rows   INTEGER NOT NULL,
+    checked_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, task_key, name)
+);
 """
 TASK_COLUMNS = {"queue": "TEXT", "queued_at": "REAL", "available_at": "REAL", "lease": "TEXT", "heartbeat_at": "REAL",
-                "lost_workers": "INTEGER NOT NULL DEFAULT 0"}
-RUN_COLUMNS = {"definition": "TEXT", "cancel_requested": "INTEGER NOT NULL DEFAULT 0"}
+                "lost_workers": "INTEGER NOT NULL DEFAULT 0", "engines": "TEXT"}
+RUN_COLUMNS = {"definition": "TEXT", "cancel_requested": "INTEGER NOT NULL DEFAULT 0",
+               "repairs": "INTEGER NOT NULL DEFAULT 0"}
 
 
 @dataclass(frozen=True)
@@ -83,6 +92,23 @@ class TaskQueue:
         with self.store.tx() as c:
             c.execute("UPDATE job_runs SET cancel_requested=1 WHERE id=? AND status IN ('PENDING','RUNNING')", (run_id,))
             self._advance(c, run_id)
+
+    def repair(self, run_id: str) -> list[str]:
+        """Run the tasks of a finished run again that did not succeed. The others keep their results. Returns the task keys."""
+        with self.store.tx() as c:
+            run = c.execute("SELECT * FROM job_runs WHERE id=?", (run_id,)).fetchone()
+            keys = [r["task_key"] for r in c.execute(
+                "SELECT task_key FROM task_runs WHERE run_id=? AND status<>'SUCCESS'", (run_id,))]
+            if run["status"] in RUN_ACTIVE or run["definition"] is None or not keys:
+                return []
+            marks = ",".join("?" * len(keys))
+            c.execute("UPDATE task_runs SET status='PENDING', attempt=0, lost_workers=0, started_at=NULL, ended_at=NULL,"
+                      f" exit_code=NULL, message=NULL, lease=NULL WHERE run_id=? AND task_key IN ({marks})", (run_id, *keys))
+            c.execute(f"DELETE FROM data_checks WHERE run_id=? AND task_key IN ({marks})", (run_id, *keys))
+            c.execute("UPDATE job_runs SET status='PENDING', ended_at=NULL, message=NULL, cancel_requested=0,"
+                      " repairs=repairs+1 WHERE id=?", (run_id,))
+            self._admit(c, run["job_id"])
+        return keys
 
     # ================================================================== the state machine (inside a transaction)
     def _admit(self, c: sqlite3.Connection, job_id: str) -> None:
@@ -218,8 +244,13 @@ class TaskQueue:
             f" WHERE t.status='RUNNING' AND t.lease IN ({marks})", leases)}
         return {k: "canceled" if k in rows else "lost" for k in leases if rows.get(k, 1)}
 
-    def note_script(self, claim: Claim, path: str, sha: str | None) -> None:
-        self.store.execute("UPDATE task_runs SET script_path=?, script_sha=? WHERE lease=?", (path, sha, claim.lease))
+    def note_script(self, claim: Claim, path: str, sha: str | None, engines: str | None = None) -> None:
+        self.store.execute("UPDATE task_runs SET script_path=?, script_sha=?, engines=? WHERE lease=?",
+                           (path, sha, engines, claim.lease))
+
+    def note_check(self, run_id: str, task_key: str, name: str, bad_rows: int) -> None:
+        self.store.execute("INSERT OR REPLACE INTO data_checks(run_id, task_key, name, bad_rows, checked_at) VALUES (?,?,?,?,?)",
+                           (run_id, task_key, name, bad_rows, utcnow()))
 
     # ================================================================== workers and upkeep
     def register_worker(self, worker_id: str, host: str, queues: list[str], concurrency: int) -> None:

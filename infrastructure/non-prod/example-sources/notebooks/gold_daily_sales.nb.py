@@ -16,3 +16,6 @@
 
 # %% [sql]
 # SELECT * FROM gold.daily_sales ORDER BY revenue DESC LIMIT 10
+
+# %% [check] no_negative_revenue
+# SELECT * FROM gold.daily_sales WHERE revenue < 0
