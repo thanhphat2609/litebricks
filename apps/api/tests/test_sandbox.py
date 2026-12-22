@@ -127,6 +127,9 @@ def drt(tmp_path):
     docker.ensure_network(rt.settings.sandbox_network)
     yield rt
     rt.close()
+    end = time.monotonic() + 10  # Docker removes them in the background
+    while containers() and time.monotonic() < end:
+        time.sleep(0.1)
     assert containers() == []
 
 
