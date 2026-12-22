@@ -21,6 +21,8 @@ class Runtime:
         settings.storage.ensure_ready()
         self.store = Metastore(settings.metastore_path)
         self.catalog = CatalogService(settings, self.store)
+        from .catalog.personal import PersonalDatabases
+        self.databases = PersonalDatabases(self.catalog)
         from .connections.service import ConnectionService
         self.connections = ConnectionService(self)
         from .workspace.files import WorkspaceService

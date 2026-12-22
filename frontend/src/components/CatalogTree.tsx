@@ -9,16 +9,16 @@ export type Selection =
   | { kind: 'table'; name: string; tableType: string }
   | { kind: 'volume'; name: string }
 
-interface Props { selected?: Selection | null; onSelect: (s: Selection) => void; refreshKey?: number; onTables?: (names: string[]) => void }
+interface Props { selected?: Selection | null; onSelect: (s: Selection) => void; refreshKey?: number; mine?: string; onTables?: (names: string[]) => void }
 
 interface Children { schemas?: SchemaInfo[]; tables?: TableInfo[]; volumes?: VolumeInfo[] }
 
 const sel = (a: Selection | null | undefined, k: string, n: string) => !!a && a.kind === k && a.name === n
 
 /** Lazy-loading catalog -> schema -> table/volume tree. */
-export default function CatalogTree({ selected, onSelect, refreshKey = 0, onTables }: Props) {
+export default function CatalogTree({ selected, onSelect, refreshKey = 0, mine, onTables }: Props) {
   const [catalogs, setCatalogs] = useState<CatalogInfo[]>([])
-  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const [open, setOpen] = useState<Record<string, boolean>>(mine ? { [mine]: true } : {})
   const [kids, setKids] = useState<Record<string, Children>>({})
   const [error, setError] = useState<string | null>(null)
 
@@ -62,8 +62,10 @@ export default function CatalogTree({ selected, onSelect, refreshKey = 0, onTabl
   return (
     <div className="tree" role="tree">
       {error && <div className="error-box">{error}</div>}
-      {catalogs.map((c) => (
+      {[...catalogs].sort((a, b) => Number(b.name === mine) - Number(a.name === mine)).map((c, i) => (
         <div key={c.name}>
+          {mine && i === 0 && c.name === mine && <div className="tree-title">My data</div>}
+          {mine && i === (catalogs.some((x) => x.name === mine) ? 1 : 0) && c.name !== mine && <div className="tree-title">Shared with me</div>}
           <div className={`node ${sel(selected, 'catalog', c.name) ? 'sel' : ''}`} role="treeitem" aria-expanded={!!open[c.name]}>
             <button className="chev" onClick={() => toggle(c.name, 'catalog')} aria-label="expand"><Icon name={open[c.name] ? 'chevronDown' : 'chevronRight'} size={14} /></button>
             <span className="label" onClick={() => onSelect({ kind: 'catalog', name: c.name })}><Icon name="catalog" size={16} /> {c.name}</span>

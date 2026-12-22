@@ -64,7 +64,7 @@ export const api = {
 }
 
 // ---------------------------------------------------------------- types
-export interface Me { name: string; is_admin: boolean; groups: string[]; home: string; display_name: string; email: string | null }
+export interface Me { name: string; is_admin: boolean; groups: string[]; home: string; database: string; display_name: string; email: string | null }
 export interface CatalogInfo { name: string; owner: string; comment: string | null; created_at: string; updated_at: string }
 export interface SchemaInfo extends CatalogInfo { catalog: string; full_name: string }
 export interface TableInfo {

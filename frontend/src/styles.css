@@ -76,7 +76,7 @@ small { color: var(--muted); font-weight: normal; margin-left: 4px; }
 .detail-head h2 { word-break: break-all; }
 
 /* ------------------------------------------------------------------ tree */
-.tree { padding: 4px 0; font-size: 13.5px; } .indent { padding-left: 14px; }
+.tree { padding: 4px 0; font-size: 13.5px; } .indent { padding-left: 14px; } .tree-title { padding: 10px 10px 3px; font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
 .node { display: flex; align-items: center; padding: 3px 8px 3px 4px; cursor: default; white-space: nowrap; gap: 2px; }
 .node:hover { background: var(--hover); } .node.sel { background: var(--sel); } .node.leaf { padding-left: 22px; }
 .node .label { cursor: pointer; flex: 1; overflow: hidden; text-overflow: ellipsis; padding: 2px 0; display: flex; align-items: center; gap: 7px; }
@@ -172,3 +172,4 @@ dl.kv div { min-width: 0; } dl.kv dt { color: var(--muted); font-size: 12px; } d
 .login-card { background: var(--panel); color: var(--text); padding: 28px 32px; border-radius: 8px; width: 380px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); }
 .login-card .brand { color: var(--text); padding: 0 0 4px; }
 .login-card input { width: 100%; padding: 8px 10px; }
+.row.share { align-items: stretch; } .row.share > * { height: 34px; box-sizing: border-box; }

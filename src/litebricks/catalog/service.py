@@ -507,6 +507,29 @@ class CatalogService:
                 [(stype, fn, grantee, x, p.name, now) for x in privs])
         self.store.audit(p.name, "GRANT", fn, detail={"to": grantee, "privileges": privs})
 
+    def share(self, p: Principal, stype: str, name: str, principal: str, write: bool = False) -> list[GrantInfo]:
+        """Let someone read (or also change) a catalog, schema, table or volume: grants everything that needs in one step."""
+        stype, fn = self._securable(stype, name)
+        parts = fn.split(".")
+        data = {"TABLE": ["SELECT"] + ["MODIFY"] * write,
+                "VOLUME": ["READ VOLUME"] + ["WRITE VOLUME"] * write}
+        both = data["TABLE"] + data["VOLUME"] + ["CREATE TABLE", "CREATE VOLUME"] * write
+        steps = {"CATALOG": [("CATALOG", fn, ["USE CATALOG", "USE SCHEMA", *both])],
+                 "SCHEMA": [("CATALOG", parts[0], ["USE CATALOG"]), ("SCHEMA", fn, ["USE SCHEMA", *both])]}
+        if stype in data:
+            steps[stype] = [("CATALOG", parts[0], ["USE CATALOG"]), ("SCHEMA", ".".join(parts[:2]), ["USE SCHEMA"]),
+                            (stype, fn, data[stype])]
+        if stype not in steps:
+            raise BadRequest("Only catalogs, schemas, tables and volumes can be shared")
+        grantee = self.get_principal(principal) if norm_principal(principal) != ACCOUNT_USERS else None
+        if grantee and grantee.name == p.name:
+            raise BadRequest("You already have access to your own data")
+        for t, n, _ in steps[stype]:        # check all first, so a refusal leaves nothing half shared
+            self.authz(p).require_manage(t, n)
+        for t, n, privileges in steps[stype]:
+            self.grant(p, t, n, principal, privileges)
+        return self.list_grants(p, stype, fn)
+
     def revoke(self, p: Principal, stype: str, name: str, principal: str,
                privileges: list[str]) -> None:
         stype, fn = self._securable(stype, name)

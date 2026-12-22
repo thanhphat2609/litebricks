@@ -11,6 +11,7 @@ Rules
 * The storage name is the display name in lower case with spaces as underscores (``Thanh Phat`` -> ``thanh_phat``): it is the
   principal name, the workspace folder ``Users/thanh_phat`` and therefore the blob path. Names must be unique: if another account
   already uses the name (``Thanh Phat`` and ``thanh  phat`` are the same name) the user is told to choose another one.
+* The first sign-in also creates the user's own database, a catalog with that name (see ``personal.py``).
 """
 from __future__ import annotations
 
@@ -109,9 +110,11 @@ class AccountService:
         p = self.rt.catalog.get_principal(principal)
         token = self.rt.catalog.create_token(Principal.system(), principal, "web session", lifetime_seconds=SESSION_SECONDS)
         self.rt.workspace.ensure_home(p)          # Users/<name>/ exists (in blob when blob storage is on)
+        database = self.rt.databases.ensure(p)
         self.store.execute("UPDATE user_profiles SET last_login_at=? WHERE email=?", (utcnow(), email))
         return {"status": "OK", "token": token, "is_new": is_new,
-                "user": {"name": principal, "display_name": display, "email": email, "is_admin": p.is_admin}}
+                "user": {"name": principal, "display_name": display, "email": email, "is_admin": p.is_admin,
+                         "database": database}}
 
     def login(self, email: str, name: str | None = None) -> dict:
         """Sign in (or register). Returns ``{"status": "NEEDS_NAME"}`` when the email is new and no name was given."""

@@ -345,6 +345,7 @@ def email_login(body: EmailLogin, request: Request, rt: Runtime = Depends(get_rt
 def me(p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
     prof = rt.accounts.profile(p.name) or {}
     return {"name": p.name, "is_admin": p.is_admin, "groups": sorted(p.groups), "home": rt.workspace.ensure_home(p),
+            "database": rt.databases.ensure(p),
             "display_name": prof.get("display_name") or p.name, "email": prof.get("email")}
 
 

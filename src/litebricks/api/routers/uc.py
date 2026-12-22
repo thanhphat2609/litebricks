@@ -64,6 +64,11 @@ class PermissionChange(BaseModel):
     remove: list[str] = []
 
 
+class Share(BaseModel):
+    principal: str
+    write: bool = False
+
+
 class PermissionPatch(BaseModel):
     changes: list[PermissionChange]
 
@@ -204,6 +209,14 @@ def delete_volume(full_name: str, p: Principal = Depends(current_principal), rt:
 def get_permissions(securable_type: str, full_name: str, p: Principal = Depends(current_principal),
                     rt: Runtime = Depends(get_rt)):
     return {"privilege_assignments": [g.model_dump() for g in rt.catalog.list_grants(p, securable_type, full_name)]}
+
+
+@router.post("/permissions/{securable_type}/{full_name}/share")
+def share(securable_type: str, full_name: str, body: Share, p: Principal = Depends(current_principal),
+          rt: Runtime = Depends(get_rt)):
+    """Grant everything someone needs to read (or change) this object, including USE CATALOG and USE SCHEMA."""
+    grants = rt.catalog.share(p, securable_type, full_name, body.principal, body.write)
+    return {"privilege_assignments": [g.model_dump() for g in grants]}
 
 
 @router.patch("/permissions/{securable_type}/{full_name}")

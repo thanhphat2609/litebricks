@@ -79,9 +79,9 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Navigate to="/catalog" replace />} />
             <Route path="/workspace" element={<WorkspacePage me={me} />} />
-            <Route path="/catalog" element={<CatalogPage isAdmin={me.is_admin} />} />
+            <Route path="/catalog" element={<CatalogPage me={me} />} />
             <Route path="/connections" element={<ConnectionsPage isAdmin={me.is_admin} />} />
-            <Route path="/sql" element={<SqlEditorPage />} />
+            <Route path="/sql" element={<SqlEditorPage me={me} />} />
             <Route path="/jobs" element={<JobsPage me={me} />} />
             <Route path="/runs" element={<RunsPage />} />
             <Route path="/jobs/runs/:rid" element={<RunDetailPage />} />
