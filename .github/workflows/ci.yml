@@ -279,6 +279,7 @@ jobs:
       - name: Container logs on failure
         if: failure()
         run: |
+          sudo ss -ltnp      # which program holds which port
           docker ps -a
           for c in $(docker ps -aq); do docker inspect -f '== {{.Name}}' $c; docker logs --tail 80 $c 2>&1; done
 
@@ -349,5 +350,6 @@ jobs:
       - name: Container logs on failure
         if: failure()
         run: |
+          sudo ss -ltnp      # which program holds which port
           docker ps -a
           for c in $(docker ps -aq); do docker inspect -f '== {{.Name}}' "$c"; docker logs --tail 60 "$c" 2>&1; done
