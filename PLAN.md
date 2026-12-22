@@ -275,7 +275,7 @@ top = orders.group_by("customer_id").agg(pl.col("amount").sum().alias("total"))
   (Checked with a small script: DuckDB reads registered Polars lazy and eager frames with external access off and the configuration locked.)
 - **Tables are read and written only in SQL cells.** Permissions and lineage therefore keep working through the existing SQL engine, and a
   Python cell needs no library, no path and no storage credentials.
-- A job is a notebook plus a schedule and a queue, set in the UI. Several notebooks can be chained in the existing job form.
+- A job is one or more notebooks plus a schedule, set in the UI (see "Notebook jobs" below).
 - YAML pipelines and the `litebricks` SDK keep working for existing jobs, but get no new features and leave the main docs and templates.
 
 ### Loading data: the user writes it in a notebook
@@ -297,9 +297,23 @@ There is no special ingestion command or feature. The user decides what to load,
 - Rerun safety is the notebook author's job; the example notebook shows how to replace one day's partition.
 - REST APIs: a Python cell can call one with a normal HTTP library. Storing API keys safely comes later.
 
+### Notebook jobs: notebook -> notebook, as in Databricks
+
+```
+load_orders ─────┐
+                 ├─► clean_orders ─► gold_sales
+load_customers ──┘
+```
+
+- Each task in a job is one notebook. In the UI the user adds a task, picks a notebook, and picks what it **depends on**. The job page draws the graph.
+- **Exists** in the job engine: dependencies, parallel tasks, retries, timeouts, cron, and skipping tasks after a failure. To build: notebooks as
+  tasks, the graph editor, a queue per task, and "repair run" (run again only the failed and skipped tasks).
+- Job parameters, including the scheduled run date, are available in every notebook of the run.
+- Notebooks pass data to each other through **tables**, not memory: each task runs in its own process, maybe on another worker.
+
 ### Queues on one VM
 
-- Queues: `interactive` (open notebooks), `etl` (default for jobs) and `heavy`. A job picks its queue in the UI.
+- Queues: `interactive` (open notebooks), `etl` (default for jobs) and `heavy`. Each task picks its queue in the UI.
 - Workers claim tasks from a table, send heartbeats, and only take what fits their CPU and RAM. A dead worker's task is requeued.
 - **The queue table lives in the existing SQLite metastore.** On one VM this avoids an extra service. Postgres is needed only when workers run
   on other VMs, so it moves to "Later" together with them.
@@ -312,7 +326,7 @@ There is no special ingestion command or feature. The user decides what to load,
 | **M1** | **Queues and workers on one VM.** `litebricks worker`, routing, limits read from settings, waiting runs, requeue | 50 runs submitted at once all finish; killing a worker loses none |
 | **M2** | **My workspace, my database.** First sign-in creates the code folder **and** a catalog named after the user, with `raw`, `silver`, `gold`; sharing with `GRANT`; "My data" in the UI | a new user signs in and creates a table with no admin step; a second user cannot see it until it is shared |
 | **M3** | **Notebooks.** DuckDB and Polars cells, engine badges, shared results, SQL cells on a connection, `COPY` to a volume, `MERGE` | the demo's load from three databases and raw -> silver -> gold runs in notebooks, with no YAML and no `litebricks` import |
-| **M4** | **Notebook jobs.** Schedule, queue, chain of notebooks, data checks, lineage per cell | the nightly demo job is created only by clicking in the UI |
+| **M4** | **Notebook jobs.** Notebook -> notebook graph in the UI, schedule, queue per task, parameters, repair run, data checks, lineage per cell | the nightly demo job is created only by clicking in the UI; after one notebook fails, repair reruns only it and what follows |
 | **M5** | **Safe for a team.** Google Sign-In (accounts are already Gmail addresses), one container per task, backup and restore | a Python cell cannot read another user's files or any storage key |
 | **M6** | **Compute page and tuning.** Queue length, RAM per run, table compaction | results published at 1, 10 and 100 GB |
 | **M7** | **Azure demo.** One VM, a real storage account, managed identity, HTTPS | the runbook works on Azure from an empty server, deployed by CD |
