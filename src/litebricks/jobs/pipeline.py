@@ -16,6 +16,7 @@
         retries: 0
         retry_delay_seconds: 0
         timeout_seconds: 600
+        queue: heavy                      # optional; default: etl
 
 Unknown keys are rejected so a typo (``depend_on``) is an error instead of a silently ignored setting.
 """
@@ -30,7 +31,7 @@ from ..errors import BadRequest
 
 _TOP = {"name", "description", "schedule", "max_concurrent_runs", "timeout_seconds", "tasks"}
 _SCHEDULE = {"cron", "timezone", "paused"}
-_TASK = {"key", "file", "depends_on", "parameters", "retries", "retry_delay_seconds", "timeout_seconds"}
+_TASK = {"key", "file", "depends_on", "parameters", "retries", "retry_delay_seconds", "timeout_seconds", "queue"}
 
 
 def sha(text: str | bytes) -> str:
@@ -112,11 +113,15 @@ def parse_pipeline(text: str) -> dict:
         if not isinstance(params, dict):
             raise BadRequest(f"Pipeline YAML: task '{key}': parameters must be a mapping")
         tt = t.get("timeout_seconds")
+        queue = t.get("queue")
+        if queue is not None and not isinstance(queue, str):
+            raise BadRequest(f"Pipeline YAML: task '{key}': queue must be a queue name")
         tasks.append({
             "task_key": key, "file_path": file, "depends_on": deps, "parameters": params,
             "max_retries": _int(t.get("retries", 0), f"task '{key}' retries", 0, 10),
             "retry_delay_seconds": _int(t.get("retry_delay_seconds", 0), f"task '{key}' retry_delay_seconds", 0),
             "timeout_seconds": _int(tt, f"task '{key}' timeout_seconds", 1) if tt is not None else None,
+            "queue": queue,
         })
     return {"name": name.strip(), "description": desc, "cron": cron, "timezone_name": tz, "schedule_paused": paused,
             "max_concurrent_runs": mcr, "timeout_seconds": timeout, "tasks": tasks}
@@ -147,5 +152,7 @@ def dump_pipeline(job: dict) -> str:
             item["retry_delay_seconds"] = t["retry_delay_seconds"]
         if t["timeout_seconds"]:
             item["timeout_seconds"] = t["timeout_seconds"]
+        if t.get("queue") not in (None, "etl"):
+            item["queue"] = t["queue"]
         doc["tasks"].append(item)
     return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, default_flow_style=False)

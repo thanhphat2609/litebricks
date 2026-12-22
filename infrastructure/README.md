@@ -7,7 +7,7 @@ infrastructure/
   docker/Dockerfile            multi-stage: Node builds the UI, python:3.11-slim runs the server (non-root, healthcheck)
   docker/Dockerfile.dockerignore
   non-prod/                    local dev / CI / demo, ONE compose file
-    docker-compose.yml         litebricks + profile "workers" (queue workers)
+    docker-compose.yml         litebricks + Azurite + one worker per queue
     .env.example
     example-sources/           demo source databases (MySQL shop, PostgreSQL crm, SQL Server erp), their init SQL,
                                the ETL scripts (etl/), and verify.py (runs the happy path through the API)
@@ -23,8 +23,7 @@ infrastructure/
 ```powershell
 cd infrastructure\non-prod
 copy .env.example .env
-docker compose up -d --build                      # LiteBricks + Azurite (Azure Blob emulator), http://127.0.0.1:8000
-docker compose --profile workers up -d --build    # + queue workers: worker-default, worker-heavy
+docker compose up -d --build                      # LiteBricks, its workers and Azurite (Azure Blob emulator), http://127.0.0.1:8000
 docker compose exec litebricks cat /data/admin_token    # sign-in token
 docker compose down -v                            # wipe everything
 ```
@@ -36,15 +35,18 @@ The demo's source databases are a second compose file: `example-sources/` (start
 `litebricks-net`; then `cd example-sources; copy .env.example .env; docker compose up -d`). LiteBricks reaches them with the host names
 `mysql`, `postgres`, `sqlserver`. The step-by-step demo using them is [docs/DEMO.md](../docs/DEMO.md).
 
-The `workers` profile runs one container per queue on the same machine, sharing the `lb_data` volume, each with its own CPU/RAM slice and
-concurrency (`LB_DEFAULT_*`, `LB_HEAVY_*` in `.env`). To add a queue copy a `worker-*` block in `docker-compose.yml`.
+The server only queues job tasks (`LITEBRICKS_EXECUTION=queue`). The `worker-etl` and `worker-heavy` containers run them, sharing the `lb_data` volume,
+each with a **hard** CPU/RAM limit and its own concurrency (`LB_ETL_*`, `LB_HEAVY_*` in `.env`). A job task picks its queue in the UI; `etl` is the default.
+If a worker dies, its tasks go back to the queue after 30 seconds and another worker (or the restarted one) runs them again, so writes must be safe to
+repeat. To add a queue, copy a `worker-*` block in `docker-compose.yml` and add the name to `LITEBRICKS_QUEUES` in `.env`.
+Without Docker, `litebricks serve` runs tasks itself and needs no worker.
 
-**How many workers?** Set `LB_DEFAULT_WORKERS` / `LB_HEAVY_WORKERS` in `.env` (or `docker compose --profile workers up -d --scale worker-heavy=3`).
+**How many workers?** Set `LB_ETL_WORKERS` / `LB_HEAVY_WORKERS` in `.env` (or `docker compose up -d --scale worker-heavy=3`).
 The slice (`LB_*_CPUS`, `LB_*_MEM`) applies **per worker**, so total use = workers x slice. Check what fits before you start:
 
 ```powershell
 python infrastructure\scripts\worker_capacity.py                                         # max workers per queue on this machine
-python infrastructure\scripts\worker_capacity.py --workers default=3,heavy=1             # FITS / DOES NOT FIT + parallel task count
+python infrastructure\scripts\worker_capacity.py --workers etl=3,heavy=1             # FITS / DOES NOT FIT + parallel task count
 ```
 Parallel tasks per queue = workers x concurrency (`LB_*_CONCURRENCY`). The script reads the CPU/RAM Docker Desktop actually grants (Settings > Resources).
 
@@ -71,17 +73,15 @@ so Docker Desktop's real limits), keep a reserve for the OS and API/UI, and spli
 It writes git-ignored `*.generated.yml` files:
 
 ```powershell
-python infrastructure\scripts\gen_queues.py --queues default:2,heavy:1,team-x:1 --dry-run   # show the plan
-python infrastructure\scripts\gen_queues.py --queues default:2,heavy:1,team-x:1             # writes non-prod\docker-compose.queues.generated.yml
+python infrastructure\scripts\gen_queues.py --queues etl:2,heavy:1,team-x:1 --dry-run   # show the plan
+python infrastructure\scripts\gen_queues.py --queues etl:2,heavy:1,team-x:1             # writes non-prod\docker-compose.queues.generated.yml
 cd infrastructure\non-prod
-docker compose -f docker-compose.yml -f docker-compose.queues.generated.yml --profile workers up -d --build
+docker compose -f docker-compose.yml -f docker-compose.queues.generated.yml up -d --build
 ```
-(Do not combine it with the built-in `worker-default` / `worker-heavy` services: both would start workers on the same queues.)
-
-**The workers need the planned `litebricks worker` command (PLAN.md P11). Until it exists, `workers` containers exit immediately on v0.2.0.**
+The generated file replaces the sizes of `worker-etl` / `worker-heavy`. Put custom queue names in `LITEBRICKS_QUEUES` in `.env`.
 
 ## Caveats
 
-- CI builds the image and starts the non-prod stack plus the three example databases, then runs the demo path through the API. **Not run anywhere yet:** the `workers`
-  profile (only `docker compose config` is checked), the `prod/multi-vm` files (same), and Docker Desktop on Windows. On a Docker machine start with `docker compose up -d --build` in `non-prod` and check `docker compose ps` for `healthy`.
+- CI builds the image and starts the non-prod stack plus the three example databases, then runs the demo path through the API. with the queue workers, and kills a worker to
+  check that it is replaced. **Not run anywhere yet:** the `prod/multi-vm` files (only `docker compose config` is checked) and Docker Desktop on Windows. On a Docker machine start with `docker compose up -d --build` in `non-prod` and check `docker compose ps` for `healthy`.
 - A job is an OS process inside the `litebricks` container with the server's file access (see the security notes in the README).

@@ -148,14 +148,16 @@ def test_cancel_running_run(rt, admin):
         rt.jobs.cancel_run(admin, run["id"])
 
 
-def test_max_concurrent_runs_enforced(rt, admin):
-    script(rt, "hang.py", "import time; time.sleep(30)")
-    job = rt.jobs.create_job(admin, "j", [T("a", "hang.py")], max_concurrent_runs=1)
-    r1 = rt.jobs.run_now(admin, job["id"])
-    with pytest.raises(Conflict, match="max_concurrent_runs"):
-        rt.jobs.run_now(admin, job["id"])
-    rt.jobs.cancel_run(admin, r1["id"])
-    rt.jobs.wait(r1["id"], 20)
+def test_runs_over_the_limit_wait_and_start_in_order(rt, admin):
+    script(rt, "nap.py", "import time; time.sleep(0.5)")
+    job = rt.jobs.create_job(admin, "j", [T("a", "nap.py")], max_concurrent_runs=1)
+    runs = [rt.jobs.run_now(admin, job["id"])["id"] for _ in range(3)]
+    assert [rt.jobs._run(r)["status"] for r in runs[1:]] == ["PENDING", "PENDING"]
+    rt.jobs.cancel_run(admin, runs[1])                              # a waiting run can be canceled
+    assert rt.jobs._run(runs[1])["status"] == "CANCELED"
+    first, last = rt.jobs.wait(runs[0], 20), rt.jobs.wait(runs[2], 20)
+    assert first["status"] == last["status"] == "SUCCESS"
+    assert last["started_at"] >= first["ended_at"]
 
 
 # ================================================================ validation / safety
@@ -259,13 +261,13 @@ def test_scheduler_fires_once_per_slot_and_respects_pause_and_timezone(rt, admin
     assert rt.jobs.tick(datetime(2025, 1, 16, 7, 30, 5, tzinfo=timezone.utc)) == []
 
 
-def test_recover_marks_orphaned_runs_failed(rt, admin):
+def test_runs_left_by_a_version_without_the_queue_are_closed(rt, admin):
     script(rt, "ok.py", "pass")
     job = rt.jobs.create_job(admin, "j", [T("a", "ok.py")])
     rt.store.execute("INSERT INTO job_runs(id, job_id, status, trigger, run_as, created_at) "
                      "VALUES ('orphan', ?, 'RUNNING', 'MANUAL', 'admin', '2025-01-01T00:00:00+00:00')", (job["id"],))
     rt.store.execute("INSERT INTO task_runs(run_id, task_key, status) VALUES ('orphan', 'a', 'RUNNING')")
-    assert rt.jobs.recover() == 1
+    rt.jobs.queue.maintain()
     assert rt.jobs._run("orphan")["status"] == "FAILED"
     assert rt.jobs._run("orphan")["tasks"][0]["status"] == "FAILED"
 

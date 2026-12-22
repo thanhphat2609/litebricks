@@ -7,10 +7,10 @@
 #
 # Add a queue: copy a `worker-*` block, change the service name, LITEBRICKS_QUEUE and the command's --queue/--concurrency.
 # Auto-size the slices from this VM's real CPU/RAM instead of editing numbers by hand:
-#   python3 ../../../scripts/gen_queues.py --target worker-vm --queues default:1,heavy:2
+#   python3 ../../../scripts/gen_queues.py --target worker-vm --queues etl:1,heavy:2
 #   docker compose -f docker-compose.workers.generated.yml up -d
 #
-# Requires the planned P11 code (`litebricks worker`); not runnable against v0.2.0. See infrastructure/docs/multi-vm-setup.md.
+# Requires the planned Postgres metastore (`litebricks worker` exists, but only for one VM); not runnable yet. See infrastructure/docs/multi-vm-setup.md.
 
 name: litebricks-worker
 
@@ -39,19 +39,19 @@ x-worker: &worker
     options: { max-size: "10m", max-file: "5" }
 
 services:
-  worker-default:
+  worker-etl:
     <<: *worker
-    command: ["worker", "--queue", "default", "--concurrency", "${LB_DEFAULT_CONCURRENCY:-3}"]
-    cpus: ${LB_DEFAULT_CPUS:-3}
-    mem_limit: ${LB_DEFAULT_MEM:-5g}
-    memswap_limit: ${LB_DEFAULT_MEM:-5g}        # no swap: a runaway job is OOM-killed, not the VM
+    command: ["worker", "--queue", "etl", "--concurrency", "${LB_ETL_CONCURRENCY:-3}"]
+    cpus: ${LB_ETL_CPUS:-3}
+    mem_limit: ${LB_ETL_MEM:-5g}
+    memswap_limit: ${LB_ETL_MEM:-5g}        # no swap: a runaway job is OOM-killed, not the VM
     environment:
       <<: *worker-env
-      LITEBRICKS_QUEUE: default
-      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_DEFAULT_DUCKDB_MEM:-1100MB}   # per task process
+      LITEBRICKS_QUEUE: etl
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_ETL_DUCKDB_MEM:-1100MB}   # per task process
       LITEBRICKS_DUCKDB_THREADS: 1
     volumes:
-      - scratch-default:/scratch
+      - scratch-etl:/scratch
 
   worker-heavy:
     <<: *worker
@@ -72,5 +72,5 @@ secrets:
     file: ${LB_SECRET_KEY_PATH:?path to a copy of the master's secret.key}
 
 volumes:
-  scratch-default:
+  scratch-etl:
   scratch-heavy:

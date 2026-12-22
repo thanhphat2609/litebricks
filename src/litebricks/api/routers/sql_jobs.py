@@ -53,6 +53,7 @@ class TaskIn(BaseModel):
     max_retries: int = 0
     retry_delay_seconds: int = 0
     timeout_seconds: int | None = None
+    queue: str | None = None
 
 
 class ScheduleIn(BaseModel):
@@ -406,7 +407,8 @@ def compute(p: Principal = Depends(current_principal), rt: Runtime = Depends(get
             {"name": "delta-rs", "role": "Delta Lake table format", "version": deltalake.__version__},
         ],
         "python": sys.version.split()[0], "platform": platform.platform(),
-        "max_parallel_runs": s.max_parallel_runs,
+        "execution": s.execution, "default_queue": s.default_queue,
+        **rt.jobs.queue.status(list(s.queues)),
         "active_runs": len([r for r in rt.jobs.list_runs(p, None, 200) if r["status"] in ("PENDING", "RUNNING")]),
         "data_home": str(s.home) if p.is_admin else None,
     }

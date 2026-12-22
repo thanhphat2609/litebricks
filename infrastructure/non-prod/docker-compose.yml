@@ -1,12 +1,11 @@
-# Non-prod: local dev / CI / demo. Builds from source and exposes the UI on localhost. Optional queue workers.
+# Non-prod: local dev / CI / demo. Builds from source and exposes the UI on localhost. Tasks run in queue workers.
 # The demo's source databases (MySQL, PostgreSQL, SQL Server) are a separate compose file: example-sources/.
 #
-# NOTE: the `workers` profile needs the planned `litebricks worker` command (PLAN.md P11). Until that exists those
-# containers exit immediately, which is why they are opt-in and a plain `docker compose up` still works.
+# The server only queues tasks (LITEBRICKS_EXECUTION=queue); the worker-* containers run them, each with a hard CPU/RAM limit.
 #
 #   cp .env.example .env
-#   docker compose up -d --build                      # LiteBricks only      -> http://127.0.0.1:8000
-#   docker compose --profile workers up -d --build    # + queue workers (default, heavy), sizes in .env
+#   docker compose up -d --build                 # -> http://127.0.0.1:8000
+#   docker compose up -d --scale worker-etl=2    # more workers; sizes are in .env
 #   docker compose exec litebricks cat /data/admin_token
 #   docker compose down -v                            # stop and wipe all data
 
@@ -14,13 +13,17 @@ name: litebricks-nonprod
 
 x-worker-env: &worker-env
   LITEBRICKS_HOME: /data
+  LITEBRICKS_QUEUES: ${LITEBRICKS_QUEUES:-etl,heavy}
   LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env (see .env.example)}
   AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:?set in .env (see .env.example)}
 
 x-worker: &worker
   image: litebricks:local
-  profiles: ["workers"]
   restart: unless-stopped
+  init: true
+  stop_grace_period: 20s      # a stopping worker puts its running tasks back in the queue
+  healthcheck:
+    disable: true             # the image's check is for the web server; dead workers are noticed by their heartbeat
   volumes:
     - lb_data:/data
   depends_on:
@@ -37,6 +40,8 @@ services:
       - "127.0.0.1:${LB_PORT:-8000}:8000"
     environment:
       LITEBRICKS_HOME: /data
+      LITEBRICKS_EXECUTION: queue
+      LITEBRICKS_QUEUES: ${LITEBRICKS_QUEUES:-etl,heavy}
       LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env (see .env.example)}
       AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:?set in .env (see .env.example)}
       LITEBRICKS_AUTH_MODE: ${LITEBRICKS_AUTH_MODE:-token}               # "email" = demo email sign-in (unverified), see .env.example
@@ -58,22 +63,21 @@ services:
       - azurite_data:/data
     restart: unless-stopped
 
-  # ---- queue workers (profile "workers"): same machine, shared lb_data volume, each queue has its own CPU/RAM slice.
-  # How many workers: set LB_DEFAULT_WORKERS / LB_HEAVY_WORKERS in .env, or `docker compose --profile workers up -d --scale worker-heavy=3`.
+  # ---- queue workers: same machine, shared lb_data volume, each queue has its own CPU/RAM slice.
+  # How many workers: set LB_ETL_WORKERS / LB_HEAVY_WORKERS in .env, or `docker compose up -d --scale worker-heavy=3`.
   # cpus/mem_limit are PER WORKER, so total use = workers x slice: check it fits with `python ../scripts/worker_capacity.py`.
-  # Add a queue: copy a block below. Or size them from this machine: python ../scripts/gen_queues.py --queues default:2,heavy:1
-  worker-default:
+  # Add a queue: copy a block below. Or size them from this machine: python ../scripts/gen_queues.py --queues etl:2,heavy:1
+  worker-etl:
     <<: *worker
-    command: ["worker", "--queue", "default", "--concurrency", "${LB_DEFAULT_CONCURRENCY:-2}"]
+    command: ["worker", "--queue", "etl", "--concurrency", "${LB_ETL_CONCURRENCY:-2}"]
     deploy:
-      replicas: ${LB_DEFAULT_WORKERS:-1}      # number of default-queue workers; each gets the CPU/RAM below
-    cpus: ${LB_DEFAULT_CPUS:-2}
-    mem_limit: ${LB_DEFAULT_MEM:-3g}
-    memswap_limit: ${LB_DEFAULT_MEM:-3g}
+      replicas: ${LB_ETL_WORKERS:-1}      # number of etl workers; each gets the CPU/RAM below
+    cpus: ${LB_ETL_CPUS:-2}
+    mem_limit: ${LB_ETL_MEM:-3g}
+    memswap_limit: ${LB_ETL_MEM:-3g}
     environment:
       <<: *worker-env
-      LITEBRICKS_QUEUE: default
-      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_DEFAULT_DUCKDB_MEM:-1GB}
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_ETL_DUCKDB_MEM:-1GB}
       LITEBRICKS_DUCKDB_THREADS: 1
 
   worker-heavy:
@@ -86,7 +90,6 @@ services:
     memswap_limit: ${LB_HEAVY_MEM:-4g}
     environment:
       <<: *worker-env
-      LITEBRICKS_QUEUE: heavy
       LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_HEAVY_DUCKDB_MEM:-3GB}
       LITEBRICKS_DUCKDB_THREADS: 2
 

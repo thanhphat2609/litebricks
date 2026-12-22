@@ -161,7 +161,7 @@ def test_run_records_yaml_script_and_node(rt, admin):
     assert run["yaml_path"] == "jobs/r.yaml" and run["yaml_sha"] == job["yaml_sha"]
     t = run["tasks"][0]
     assert t["script_path"] == "etl/a.py" and len(t["script_sha"]) == 12
-    assert t["host"] == socket.gethostname() and t["worker"] and t["queue"] == "default"
+    assert t["host"] == socket.gethostname() and t["worker"] and t["queue"] == "etl"
 
 
 # ================================================================ Admin lineage view

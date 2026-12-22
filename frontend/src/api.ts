@@ -89,8 +89,10 @@ export interface QueryResult {
 }
 export interface TaskDef {
   task_key: string; file_path: string; parameters: Record<string, any>; depends_on: string[]
-  max_retries: number; retry_delay_seconds: number; timeout_seconds: number | null
+  max_retries: number; retry_delay_seconds: number; timeout_seconds: number | null; queue: string
 }
+export interface QueueInfo { name: string; waiting: number; running: number; slots: number }
+export interface WorkerInfo { id: string; host: string; queues: string[]; concurrency: number; started_at: string; running: number }
 export interface Job {
   id: string; name: string; description: string | null; owner: string
   schedule: { cron: string; timezone: string; paused: boolean } | null

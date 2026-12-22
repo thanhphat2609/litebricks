@@ -9,13 +9,13 @@ See [PLAN.md](PLAN.md) for design decisions and honest limits.
 ![LiteBricks production architecture](docs/architecture.svg)
 
 Users reach a **master VM** over HTTPS (Caddy). The master runs the LiteBricks server (FastAPI, React UI, scheduler, with auth, catalog,
-SQL, jobs, workspace and connections services) and Postgres. **Worker VMs** run one container per named queue (`default`, `heavy`, ...)
+SQL, jobs, workspace and connections services) and Postgres. **Worker VMs** run one container per named queue (`etl`, `heavy`, ...)
 with their own CPU/RAM limits, pull tasks from the master's queue, and read and write Delta tables in shared object storage.
 SQL goes through DuckDB and DataFrames through Polars.
 
-**Status:** today (v0.2.0) the whole master box runs as one process on one machine, with SQLite for the catalog, and jobs run as subprocesses on that machine.
-**Tables, the workspace, volumes and run logs can already live in Azure Blob Storage** (`LITEBRICKS_STORAGE_URI=az://...`, see below; local disk when unset); Postgres and the queues and worker VMs are the planned P11 work
-([PLAN.md](PLAN.md)); the Docker files for them are in [infrastructure/](infrastructure/README.md) but need that code before they run
+**Status:** today everything runs on **one VM**: one server with SQLite for the catalog, and one worker per queue (separate containers in Docker; inside the server with a bare `litebricks serve`).
+**Tables, the workspace, volumes and run logs can already live in Azure Blob Storage** (`LITEBRICKS_STORAGE_URI=az://...`, see below; local disk when unset); Postgres and worker VMs are planned (P11 in
+[PLAN.md](PLAN.md)); the Docker files for them are in [infrastructure/](infrastructure/README.md) but need that code before they run
 (setup: [multi-vm-setup.md](infrastructure/docs/multi-vm-setup.md)).
 
 | Layer | Technology | Role |
@@ -101,6 +101,22 @@ df = lb.sql(f"SELECT * FROM main.default.orders WHERE order_date = '{day}'")   #
 lb.write_table(df, "main.default.orders_daily", mode="overwrite")               # Delta, lineage recorded
 ```
 
+### Queues and workers
+
+Each task waits in a **queue** (`etl` by default, `heavy` for big ones; choose it per task in the job editor) until a worker of that queue has a free slot.
+Runs over the job's *max concurrent runs* wait their turn. If a worker dies, its task is queued again after 30 seconds, so **writes must be safe to repeat**
+(overwrite or replace, not a blind append). **Compute** shows the queues and workers.
+
+`litebricks serve` runs tasks itself. To use separate workers, start the server with `LITEBRICKS_EXECUTION=queue` and run
+`litebricks worker --queue etl --concurrency 2` next to it (same `--home`; the Docker setup does this for you). Limits:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LITEBRICKS_QUEUES` | `etl,heavy` | the allowed queues; the first is the default |
+| `LITEBRICKS_MAX_PARALLEL_TASKS` | `4` | tasks at once inside `litebricks serve` |
+| `LITEBRICKS_DUCKDB_MEMORY_LIMIT`, `LITEBRICKS_DUCKDB_THREADS` | `2GB`, `4` | per query and per task; the thread limit also applies to Polars |
+| `LITEBRICKS_LEASE_SECONDS` | `30` | a worker silent for this long is treated as dead |
+
 ## Pipelines as YAML
 
 A pipeline is a YAML file in the workspace (for example `Users/<you>/jobs/daily.yaml`) and the file is the source of truth for its job:
@@ -146,13 +162,13 @@ and are redacted from query history. Using a connection needs `USE CONNECTION`; 
 | Grants (USE CATALOG, USE SCHEMA, SELECT, MODIFY, ...), inheritance, groups, ownership, audit, lineage | yes |
 | SQL: SELECT/WITH, CTAS, CREATE TABLE, INSERT, UPDATE, DELETE, TRUNCATE, views, time travel, DESCRIBE/HISTORY, RESTORE, OPTIMIZE, VACUUM, SHOW, USE, GRANT/REVOKE | yes |
 | `MERGE`, stored procedures, Spark-only SQL | **no** (clear error) |
-| Jobs: multi-task DAG, retries, timeouts, cancel, cron + timezone, logs, run-as-owner | yes |
+| Jobs: multi-task DAG, retries, timeouts, cancel, cron + timezone, logs, run-as-owner; queues, workers, recovery from a killed worker | yes |
 | UI: categorised sidebar, Catalog Explorer, Connections, SQL Editor, Workspace editor, Jobs / Job runs, History, Compute, Admin; light / dark / system theme | yes |
 | Connections to MySQL / SQL Server / PostgreSQL / SQLite (`lb.read_sql`, `lb.connection`, `CREATE CONNECTION`), encrypted secrets | yes. CI runs the demo path (create connection, test, read, land in Delta) against real MySQL, PostgreSQL and SQL Server containers; **partitioned reads, write-back to a source and special-character passwords are verified only against SQLite** |
 | Tables, workspace, volumes and run logs on Azure Blob (Azurite) | yes: whole suite passes with `LITEBRICKS_TEST_AZURE=all`; a real storage account, a managed identity and a Codespace are **not yet tested** |
-| Docker image (`infrastructure/docker`) and non-prod compose | image built and started with the seed in CI; compose scaling/`workers` profile **not run on a Docker machine**; prod multi-VM files **not run** |
+| Docker image (`infrastructure/docker`) and non-prod compose | image built and started with its queue workers in CI, including a killed worker; several workers per queue (`--scale`) **not run on a Docker machine**; prod multi-VM files **not run** |
 | Running scripts from a laptop (remote client, P8), notebooks and `MERGE` (P10) | not yet |
-| Postgres metastore, queues and worker VMs (P11); Google Sign-In (email sign-in is an unverified demo mode) | not yet: designed in [PLAN.md](PLAN.md) section 8 |
+| Postgres metastore and worker VMs (P11); Google Sign-In (email sign-in is an unverified demo mode) | not yet: designed in [PLAN.md](PLAN.md) section 8 |
 | YAML pipelines (validate, sync, export), Admin > Lineage, email sign-in with unique `thanh_phat`-style storage names | yes: 60 tests (also on blob); the UI was checked by hand in Edge with 18 scripted browser checks against Azurite (not part of CI) |
 
 ## Tests

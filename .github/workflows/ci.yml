@@ -15,7 +15,9 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -e ".[dev]"
-      - run: python -m pytest -o addopts="" -q
+      - name: Lint
+        run: ruff check .
+      - run: python -m pytest -o addopts="" -q -n auto
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -25,7 +27,7 @@ jobs:
           azurite-blob --silent --skipApiVersionCheck --location "$RUNNER_TEMP/azurite" &
           for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:10000/devstoreaccount1 && break; sleep 1; done
       - name: Whole backend suite again with Delta tables on Azure Blob
-        run: LITEBRICKS_TEST_AZURE=all python -m pytest -o addopts="" -q
+        run: LITEBRICKS_TEST_AZURE=all python -m pytest -o addopts="" -q -n auto
 
   frontend:
     runs-on: ubuntu-latest
@@ -50,14 +52,14 @@ jobs:
       - name: Validate compose files
         run: |
           cp infrastructure/non-prod/.env.example infrastructure/non-prod/.env
-          docker compose -f infrastructure/non-prod/docker-compose.yml --profile workers config -q
+          docker compose -f infrastructure/non-prod/docker-compose.yml config -q
           cp infrastructure/non-prod/example-sources/.env.example infrastructure/non-prod/example-sources/.env
           docker compose -f infrastructure/non-prod/example-sources/docker-compose.yml config -q
           cp infrastructure/prod/multi-vm/worker/.env.example infrastructure/prod/multi-vm/worker/.env
           docker compose --project-directory infrastructure/prod/multi-vm/worker -f infrastructure/prod/multi-vm/worker/docker-compose.yml config -q
           cp infrastructure/prod/multi-vm/master/.env.example infrastructure/prod/multi-vm/master/.env
           docker compose --project-directory infrastructure/prod/multi-vm/master -f infrastructure/prod/multi-vm/master/docker-compose.yml config -q
-          python3 infrastructure/scripts/gen_queues.py --queues default:2,heavy:1 --mem-gb 16 --cpus 8 --dry-run
+          python3 infrastructure/scripts/gen_queues.py --queues etl:2,heavy:1 --mem-gb 16 --cpus 8 --dry-run
       - name: Demo scripts in docs/DEMO.md match the files
         run: python3 infrastructure/non-prod/example-sources/verify.py docs
       - name: Build and start LiteBricks (non-prod compose)
@@ -89,8 +91,19 @@ jobs:
         run: |
           TOKEN=$(docker compose -f infrastructure/non-prod/docker-compose.yml exec -T litebricks cat /data/admin_token)
           python3 infrastructure/non-prod/example-sources/verify.py run --token "$TOKEN"
+      - name: The workers ran the tasks, and a killed worker is replaced
+        working-directory: infrastructure/non-prod
+        run: |
+          TOKEN=$(docker compose exec -T litebricks cat /data/admin_token)
+          compute() { curl -fs -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/2.0/compute; }
+          compute | python3 -m json.tool
+          compute | python3 -c "import json,sys; q={x['name']: x['slots'] for x in json.load(sys.stdin)['queues']}; assert all(q.values()), q"
+          docker kill "$(docker compose ps -q worker-heavy)"
+          docker compose up -d worker-heavy
+          sleep 45
+          compute | python3 -c "import json,sys; w=json.load(sys.stdin)['workers']; print(w); assert len(w) == 2, 'expected 2 live workers'"
       - name: Container logs on failure
         if: failure()
         run: |
-          docker compose -f infrastructure/non-prod/docker-compose.yml logs --tail 200 litebricks
+          docker compose -f infrastructure/non-prod/docker-compose.yml logs --tail 200 litebricks worker-etl worker-heavy
           docker compose -f infrastructure/non-prod/example-sources/docker-compose.yml logs --tail 100
