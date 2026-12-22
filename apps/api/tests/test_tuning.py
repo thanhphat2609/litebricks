@@ -95,6 +95,16 @@ def test_what_does_not_fit_in_memory_goes_to_disk(rt, admin):
     assert not left.exists()
 
 
+def test_too_little_disk_gives_advice_that_users_can_follow(rt, admin, monkeypatch):
+    monkeypatch.setattr("litebricks.engine.sql.query.SPILL_SHARE", 0)
+    rt.sql.settings = replace(rt.settings, duckdb_memory_limit="100MB", duckdb_threads=2)
+    q = "SELECT i, sum(i) s FROM range(6000000) t(i) GROUP BY i"
+    for statement in (f"SELECT count(*) FROM ({q})", f"CREATE TABLE main.default.t AS {q}"):
+        with pytest.raises(BadRequest, match="work in parts") as e:
+            sql(rt, admin, statement)
+        assert "SET " not in str(e.value)
+
+
 # ================================================================ compaction
 def fill(rt, admin, n, start=0):
     for i in range(start, n):

@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 import pyarrow as pa
 from deltalake import write_deltalake
 
-from ..errors import BadRequest
+from ..errors import sql_error
 from .arrow import _normalize_schema
 
 BATCH_ROWS = 100_000
@@ -44,9 +44,7 @@ class Stream:
                 self.rows += b.num_rows
                 yield self.change(b)
         except OSError as e:  # DuckDB failed or was interrupted while it made the next batch
-            text = str(e)
-            late = "interrupted" in text.lower()
-            self.error = BadRequest("Query cancelled: exceeded the time limit" if late else f"SQL error: {text}")
+            self.error = sql_error(str(e))
             raise self.error from None
         except Exception as e:
             self.error = e

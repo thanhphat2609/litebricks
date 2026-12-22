@@ -102,7 +102,7 @@ services:
     memswap_limit: ${LB_HEAVY_MEM:-4g}
     environment:
       <<: *worker-env
-      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_HEAVY_DUCKDB_MEM:-2500MB}
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_HEAVY_DUCKDB_MEM:-2GB}
       LITEBRICKS_DUCKDB_THREADS: 2
 
   # Open notebooks: each one is a process that keeps its variables, so it needs memory. Closed after 30 minutes without use.

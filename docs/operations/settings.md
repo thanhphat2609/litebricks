@@ -30,8 +30,8 @@ the live log of a running task is on the worker that runs it, and is uploaded wh
 
 ### How much memory
 
-- A task can use **about one and a half times** `LITEBRICKS_DUCKDB_MEMORY_LIMIT`: the limit is for DuckDB's own data, and reading and writing files comes on top. Give a worker container `1.5 x limit x tasks at once`.
-- What does not fit goes to disk, in `<home>/spill`. Slower, but the query finishes. Keep free disk space for it.
+- A task can use **more than** `LITEBRICKS_DUCKDB_MEMORY_LIMIT`: that is for DuckDB's own data, and reading and writing files comes on top. With a limit of 2 GB the most we measured was 3.5 GB.
+- What does not fit goes to disk, in `<home>/spill`. That is slower. One query takes at most 70 % of the free disk space, so it cannot fill the disk; if that is not enough, it stops with an error.
 - **Compute** shows what each task really used. Start with the defaults, look there after a week, then change. [Benchmark](benchmark.md) has numbers for 1, 10 and 100 GB.
 
 ## Python cells

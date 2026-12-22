@@ -48,3 +48,15 @@ class Conflict(LiteBricksError):
 
 class UnsupportedSql(BadRequest):
     error_code = "UNSUPPORTED_SQL"
+
+
+def sql_error(text: str) -> BadRequest:
+    """An error of DuckDB in words for the user. Its own advice is about settings that users cannot change."""
+    if "interrupted" in text.lower():
+        return BadRequest("Query cancelled: exceeded the time limit")
+    if "Out of Memory Error" in text or "No space left on device" in text:
+        return BadRequest(
+            "The query needs more memory than a task may use, and there is not enough free disk space for the rest."
+            " Select fewer columns or rows, or work in parts, for example month by month"
+        )
+    return BadRequest(f"SQL error: {text}")

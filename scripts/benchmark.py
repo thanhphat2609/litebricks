@@ -154,7 +154,11 @@ def child(name: str, rows: int, env: dict) -> dict:
         text=True,
     )
     if out.returncode:
-        why = "ran out of memory" if out.returncode == -9 else out.stderr.strip().splitlines()[-1][:300]
+        why = (
+            "ran out of memory"
+            if out.returncode == -9
+            else out.stderr.strip().splitlines()[-1].split(": ", 1)[-1][:200]
+        )
         return {"failed": why}
     return json.loads(out.stdout.splitlines()[-1])
 
