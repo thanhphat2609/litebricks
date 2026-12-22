@@ -153,7 +153,7 @@ tests/
   read/partitioned read/write/execute against SQLite inside a job subprocess. **MySQL / SQL Server / Postgres are NOT verified against live servers** until someone runs the optional integration test with real credentials.
 - Known limits: no foreign catalogs yet (querying remote tables from the SQL editor); no lineage from connections; a malicious job on the same VM can read the encryption key.
 
-**Next up: P8 (remote client) and the rest of P9, then P11.** Before trusting P7 on production databases, extend the CI check (which covers connect and read only)
+**Next up: see [section 9](#9-roadmap-from-here-added-2026-12-22-simple-notebook-first-demo-on-azure), which replaces the earlier order (P8, P9, P11).** Before trusting P7 on production databases, extend the CI check (which covers connect and read only)
 to partitioned read, write-back and a special-character password against real MySQL, SQL Server and Postgres, and fix any ConnectorX URI differences it reveals.
 
 ### UI polish (done after P7)
@@ -227,3 +227,101 @@ Until P11 exists, `worker_id` is the host or container name. Queues and per-work
 
 **Order of work.** Storage interface and YAML jobs first (they produce the versions lineage records), then the lineage columns and Admin tab, then tables on blob.
 **Docs to update when built:** README (layout, status table, run instructions), `infrastructure/docs/multi-vm-setup.md`, the prod `.env.example` / compose files, `gen_queues.py`, the non-prod compose (Azurite), `docs/DEMO.md` (lineage step now shows the connection sources).
+
+## 9. Roadmap from here (added 2026-12-22): simple, notebook-first, demo on Azure
+
+This section sets the order of work. Where it differs from sections 4 and 8, this section wins; the older text stays as the design record.
+Nothing in this section is built yet, except where it says **exists**.
+
+### Principles
+
+1. **Simple first.** One VM, one compose file, one way to do each thing. A new service or setting needs a reason.
+2. **Users write notebooks, not YAML.** SQL cells run on **DuckDB**, Python cells run on **Polars**, and the engine is always shown.
+3. **No LiteBricks library in user code.** Python cells are plain `import polars as pl`.
+4. **Azure only.** Azurite locally and in CI, a real storage account for the demo.
+5. **Every milestone ships with tests in CI.** The Azure demo is the last milestone.
+
+### What we already have, and what is missing
+
+| Area | Exists | Missing |
+|---|---|---|
+| User workspace | `Users/<name>/` created at sign-in, stored in blob, closed to other non-admins | nothing for code |
+| User database | users can own a catalog; "a database is a catalog" is the P11a design | a new user has **no privileges**, so they cannot create one; nothing creates it for them |
+| Sign-in | email, unverified demo mode; access tokens | Google Sign-In |
+| Jobs | DAG, retries, cron, cancel, logs, YAML sync | queues and workers (`litebricks worker`), enforced limits, waiting instead of a conflict error |
+| Notebooks | none, only `.py` files using the `litebricks` SDK | everything |
+| Ingestion | `lb.read_sql` from MySQL, PostgreSQL, SQL Server | SQL ingestion, Parquet tables, `ingestion_date` partitions |
+| CI | backend suite (twice, once on Azurite), UI build, Docker end-to-end demo | lint, browser tests, a worker test |
+| CD | none | publish the image, deploy to Azure, roll back |
+
+### Notebook design
+
+A notebook is one text file in the user's workspace, in the `# %%` cell format, so it diffs well in git:
+
+```python
+# %% [sql] orders
+# SELECT * FROM thanh_phat.silver.orders WHERE status = 'completed'
+
+# %% [python]
+import polars as pl
+top = orders.group_by("customer_id").agg(pl.col("amount").sum().alias("total"))
+
+# %% [sql]
+# CREATE OR REPLACE TABLE thanh_phat.gold.top_customers AS SELECT * FROM top
+```
+
+- The UI hides the comment marks: a SQL cell looks like SQL. Each cell has a **DuckDB** or **Polars** badge, also shown on job runs and lineage.
+- A named SQL cell gives its result to later Python cells as a Polars LazyFrame. A Polars frame can be queried by name in later SQL cells.
+  (Checked with a small script: DuckDB reads registered Polars lazy and eager frames with external access off and the configuration locked.)
+- **Tables are read and written only in SQL cells.** Permissions and lineage therefore keep working through the existing SQL engine, and a
+  Python cell needs no library, no path and no storage credentials.
+- A job is a notebook plus a schedule and a queue, set in the UI. Several notebooks can be chained in the existing job form.
+- YAML pipelines and the `litebricks` SDK keep working for existing jobs, but get no new features and leave the main docs and templates.
+
+### Ingestion design
+
+```sql
+-- proposed syntax
+INGEST INTO thanh_phat.raw.orders FROM CONNECTION shop_mysql TABLE orders;
+```
+
+- Writes Parquet to `catalogs/<catalog>/raw/<table>/ingestion_date=YYYY-MM-DD/<run_id>.parquet`. Silver and gold stay Delta.
+- `ingestion_date` is the run's **scheduled** date, so a retry after midnight lands in the right partition.
+- The catalog records the live run per partition. A rerun replaces its partition, and readers never see half-written files.
+- REST APIs come later.
+
+### Queues on one VM
+
+- Queues: `interactive` (notebooks), `etl` (default), `heavy`, `ingest`. A job picks one in the UI; otherwise ingestion goes to `ingest` and the rest to `etl`.
+- Workers claim tasks from a table, send heartbeats, and only take what fits their CPU and RAM. A dead worker's task is requeued.
+- **The queue table lives in the existing SQLite metastore.** On one VM this avoids an extra service. Postgres is needed only when workers run
+  on other VMs, so it moves to "Later" together with them.
+- A requeued task can run twice, so writes must be safe to repeat: replace or `MERGE`, not a blind append.
+
+### Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| **M1** | **Queues and workers on one VM.** `litebricks worker`, routing, limits read from settings, waiting runs, requeue | 50 runs submitted at once all finish; killing a worker loses none |
+| **M2** | **My workspace, my database.** First sign-in creates the code folder **and** a catalog named after the user, with `raw`, `silver`, `gold`; sharing with `GRANT`; "My data" in the UI | a new user signs in and creates a table with no admin step; a second user cannot see it until it is shared |
+| **M3** | **SQL ingestion to Parquet.** Full load, then incremental | running the same date twice gives the same rows |
+| **M4** | **Notebooks.** DuckDB and Polars cells, engine badges, shared results, `MERGE` | the demo's raw -> silver -> gold runs in notebooks, with no YAML and no `litebricks` import |
+| **M5** | **Notebook jobs.** Schedule, queue, chain of notebooks, data checks, lineage per cell | the nightly demo job is created only by clicking in the UI |
+| **M6** | **Safe for a team.** Google Sign-In (accounts are already Gmail addresses), one container per task, backup and restore | a Python cell cannot read another user's files or any storage key |
+| **M7** | **Compute page and tuning.** Queue length, RAM per run, table compaction | results published at 1, 10 and 100 GB |
+| **M8** | **Azure demo.** One VM, a real storage account, managed identity, HTTPS | the runbook works on Azure from an empty server, deployed by CD |
+| Later | REST ingestion, Postgres and worker VMs (P11), laptop client (P8), other clouds | |
+
+Until M6, notebooks run with the server's file access, so only trusted people may use a shared server.
+
+### CI/CD
+
+| When | What runs |
+|---|---|
+| Every pull request (**exists**) | backend tests, the same suite on Azurite, UI build, Docker end-to-end demo |
+| Added in M1 | lint, a worker-crash test, and the image published to GHCR when `main` is green |
+| Added in M2 and M4 | browser tests: sign in, open my database, run a notebook |
+| Added in M3, started by hand | storage tests against a **real** Azure account, so M8 brings no surprises |
+| Added in M8 | deploy the published image to the Azure VM after manual approval, check `/api/health`, return to the previous image if it fails |
+
+GitHub signs in to Azure with OIDC, so no Azure password is stored in GitHub.
