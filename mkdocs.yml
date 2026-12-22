@@ -29,6 +29,7 @@ nav:
       - Overview: infrastructure/overview.md
       - Many VMs: infrastructure/multi-vm.md
       - Deploy from GitHub: infrastructure/deploy.md
+      - Azure resources: infrastructure/azure.md
   - Operations:
       - Settings: operations/settings.md
       - Benchmark: operations/benchmark.md
@@ -46,5 +47,6 @@ nav:
       - "0007 Python in containers": adr/0007-python-cells-in-containers.md
       - "0008 Writes as a stream": adr/0008-writes-as-a-stream-and-compaction.md
       - "0009 Postgres for several VMs": adr/0009-postgres-for-several-vms.md
+      - "0010 Azure resources in Bicep": adr/0010-azure-resources-in-bicep.md
   - Roadmap: roadmap.md
   - First plan (history): research/first-plan.md

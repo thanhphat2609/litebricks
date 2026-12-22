@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Stand-in for `az` in CI. It writes down what create.sh asks for in $FAKE_AZURE and answers like Azure.
+set -euo pipefail
+printf '%s\n' "$*" >> "$FAKE_AZURE"
+case "$*" in
+  "account show"*) echo "Subscription: test" ;;
+  *masterAddress*) echo 20.1.2.3 ;;
+  *workerAddresses*) echo 10.0.1.11,10.0.1.12 ;;
+  *outputs.domain*) echo mylake.westeurope.cloudapp.azure.com ;;
+  *storageAccount*) echo mylakeabc123 ;;
+esac

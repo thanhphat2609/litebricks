@@ -17,6 +17,7 @@ infrastructure/
     verify.py                  CI: kills one of two workers during a job
   prod/scripts/                on GitHub: deploy.sh, render_env.py; on a VM: vm-setup.sh, release.sh, backup.sh, check-workers.sh,
                                sandbox-firewall.sh; by hand: github-placeholders.sh, github-secrets.sh
+  prod/azure/                  main.bicep (VMs, network, storage account) and create.sh, which runs it
   prod/systemd/                the firewall after a reboot, the backup every night
   scripts/gen_queues.py        optional: sizes one worker per queue from the machine's CPU/RAM/disk
 ```

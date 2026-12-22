@@ -13,6 +13,7 @@ Short records of decisions that are costly to change. Add one when you choose be
 | [0007](0007-python-cells-in-containers.md) | Python cells run in containers of their own |
 | [0008](0008-writes-as-a-stream-and-compaction.md) | Tables are written as a stream and compacted after the write |
 | [0009](0009-postgres-for-several-vms.md) | Postgres for several VMs, SQLite for one |
+| [0010](0010-azure-resources-in-bicep.md) | The Azure resources are one Bicep file |
 
 ```
 # NNNN Title

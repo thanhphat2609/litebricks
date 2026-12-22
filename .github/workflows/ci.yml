@@ -18,7 +18,23 @@ jobs:
       - name: ruff (lint + format)
         run: pipx install ruff==0.17.6 && make lint-api
       - name: shellcheck (deploy scripts)
-        run: shellcheck infrastructure/prod/scripts/*.sh infrastructure/prod/scripts/ci/gh
+        run: shellcheck infrastructure/prod/scripts/*.sh infrastructure/prod/scripts/ci/* infrastructure/prod/azure/*.sh
+      - name: The Azure file compiles without warnings, and create.sh uses it (with a stand-in for az)
+        env:
+          BICEP: https://github.com/Azure/bicep/releases/download/v0.50.24/bicep-linux-x64
+          FAKE_AZURE: azure-calls.txt
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/bicep" "$BICEP" && chmod +x "$RUNNER_TEMP/bicep"
+          "$RUNNER_TEMP/bicep" build infrastructure/prod/azure/main.bicep --stdout 2> warnings.txt > /dev/null
+          cat warnings.txt && test ! -s warnings.txt
+          ssh-keygen -q -t ed25519 -N '' -f key
+          export PATH="$PWD/infrastructure/prod/scripts/ci:$PATH"
+          create="bash infrastructure/prod/azure/create.sh --name mylake --location westeurope --key key"
+          ! $create <<< no || exit 1
+          ! grep 'deployment group create' azure-calls.txt || exit 1
+          $create --workers 2 --yes | tee out.txt
+          grep -q 'deployment group create .*workers=2' azure-calls.txt
+          grep -q -- '--host 20.1.2.3 --workers 10.0.1.11,10.0.1.12' out.txt
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -220,6 +236,7 @@ jobs:
             {
               echo "LB_IMAGE=litebricks:local"
               echo "LB_DOMAIN=localhost"
+              echo "LB_WEB_ADDRESS=127.0.0.1"      # GitHub's machines use 127.0.0.2:443 themselves
               echo "LB_PRIVATE_IP=$IP"
               echo "LB_MASTER_IP=$IP"
               echo "POSTGRES_PASSWORD=$password"
@@ -263,6 +280,7 @@ jobs:
       - name: Container logs on failure
         if: failure()
         run: |
+          sudo ss -ltnp      # which program holds which port
           docker ps -a
           for c in $(docker ps -aq); do docker inspect -f '== {{.Name}}' $c; docker logs --tail 80 $c 2>&1; done
 
@@ -295,6 +313,7 @@ jobs:
           printf placeholder | gh secret set GOOGLE_CLIENT_ID
           gh variable set AZURE_STORAGE_ACCOUNT_NAME placeholder
           gh variable set LITEBRICKS_STORAGE_URI az://litebricks
+          gh variable set LB_WEB_ADDRESS 127.0.0.1      # GitHub's machines use 127.0.0.2:443 themselves
           for size in LB_NOTEBOOK_CPUS LB_ETL_CPUS LB_HEAVY_CPUS LB_PYTHON_CPUS; do gh variable set $size 1; done
           cat > "$RUNNER_TEMP/run.sh" <<'EOF'
           gh=infrastructure/prod/scripts/ci/gh
@@ -333,5 +352,6 @@ jobs:
       - name: Container logs on failure
         if: failure()
         run: |
+          sudo ss -ltnp      # which program holds which port
           docker ps -a
           for c in $(docker ps -aq); do docker inspect -f '== {{.Name}}' "$c"; docker logs --tail 60 "$c" 2>&1; done

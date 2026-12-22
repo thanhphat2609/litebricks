@@ -14,10 +14,12 @@ If a step fails, the next ones do not run. So a broken master never reaches the 
 
 ## What you need
 
+**[One script creates all of this in Azure](azure.md)**, except the key. If you make it yourself:
+
 | | |
 |---|---|
 | Master VM | Ubuntu, 4 CPUs, 16 GB, 64 GB disk, a **fixed** public address, and a DNS name (Azure gives a free one: `name.region.cloudapp.azure.com`) |
-| Worker VMs, optional | Ubuntu, 8 CPUs and 32 GB fit the default sizes; in the same virtual network; no public address needed. Without a worker, jobs stay in the queue |
+| Worker VMs, optional | Ubuntu, 8 CPUs and 32 GB fit the default sizes; in the same virtual network. They need a way **out** to the internet, but nobody has to reach them. Without a worker, jobs stay in the queue |
 | Ports | open 80 and 443 on the master for everyone. SSH too, because GitHub has no fixed address: use keys only. 5432 only between the VMs |
 | Storage account | a normal one (hierarchical namespace off). Each VM has a **managed identity** with the role *Storage Blob Data Contributor* on it |
 | SSH key | one key **without a passphrase**, only for the deploy, on every VM |
@@ -26,13 +28,15 @@ Docker and the firewall on the VMs are installed by the first deploy.
 
 ## Set it up
 
-**1.** Make the SSH key, and add the `.pub` file to every VM (in Azure: when you create the VM):
+**1.** Make the SSH key, and keep it safe:
 
 ```bash
 ssh-keygen -t ed25519 -N '' -f ~/.ssh/litebricks_deploy
 ```
 
-**2.** Put the values into GitHub. This also makes the database password and the key for saved passwords:
+**2.** Create the VMs and the storage: [Create the Azure resources](azure.md). The script prints the next command with your values.
+
+**3.** Put the values into GitHub. This also makes the database password and the key for saved passwords:
 
 ```bash
 bash infrastructure/prod/scripts/github-secrets.sh --host 20.1.2.3 --workers 10.0.1.11 \
@@ -44,13 +48,13 @@ Move the file it names into your password manager. **Use `--new-keys` only this 
 
 No VMs yet? `github-placeholders.sh` creates the names with placeholder values. The deploy refuses placeholders.
 
-**3.** Switch it on, then start it: **Actions > deploy > Run workflow**.
+**4.** Switch it on, then start it: **Actions > deploy > Run workflow**.
 
 ```bash
 gh variable set PROD_DEPLOY_ENABLED --body true
 ```
 
-**4.** Sign in. **Google is not needed**: without a Google client the server uses the admin token. Show it with:
+**5.** Sign in. **Google is not needed**: without a Google client the server uses the admin token. Show it with:
 
 ```bash
 ssh -i ~/.ssh/litebricks_deploy azureuser@20.1.2.3 docker exec litebricks-master-litebricks-1 cat /data/admin_token
