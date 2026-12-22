@@ -1,6 +1,6 @@
 # Roadmap
 
-Simple, notebook-first, on Azure. Milestones 1 to 6 are done. The [first plan](research/first-plan.md) is kept as history.
+Simple, notebook-first, on Azure. Milestones 1 to 7 are done. The [first plan](research/first-plan.md) is kept as history.
 
 ## Principles
 
@@ -22,26 +22,14 @@ Simple, notebook-first, on Azure. Milestones 1 to 6 are done. The [first plan](r
 | Structure (done) | `apps/api`, `apps/web`, small files, this docs folder, a structure check in CI | `make lint` passes |
 | **M5** (done) | **Safe for a team.** Google Sign-In, one container per notebook and task for Python, backup and restore | a Python cell cannot read another user's files or any storage key |
 | **M6** (done) | **Compute page and tuning.** Queue length and waiting time, memory per task, tables written as a stream, automatic compaction | [results published](operations/benchmark.md) at 1, 10 and 100 GB |
-| **M7** (next) | **Worker VMs.** Web, API and Postgres on a master VM; jobs on worker VMs that ask the master for work. One VM with SQLite still works | in CI, a master and two workers that share only Postgres and the storage; one worker is stopped during a job, and the job still finishes |
-| **M8** | **Azure demo.** A master VM and a worker VM, a real storage account, managed identity, HTTPS, deployed by CD | the runbook works on Azure from an empty server |
+| **M7** (done) | **[Worker VMs](infrastructure/multi-vm.md).** Web, API and Postgres on a master VM; jobs on worker VMs that ask the master for work. One VM with SQLite still works | in CI, a master and two workers that share only Postgres and the storage; one worker is stopped during a job, and the job still finishes |
+| **M8** (next) | **Azure demo.** A master VM and a worker VM, a real storage account, managed identity, HTTPS, deployed by CD | the runbook works on Azure from an empty server |
 | Later | stored API keys, a laptop client, other clouds | |
-
-### Milestone 7 in parts
-
-| Part | What |
-|---|---|
-| Postgres | catalog and queue in Postgres when `LITEBRICKS_METASTORE_URL` is set, otherwise SQLite as today |
-| Master VM | web, API, scheduler, SQL editor and open notebooks, Postgres, HTTPS |
-| Worker VM | jobs only, with Python cells in containers. It opens no port: it asks the master for tasks |
-| Compute page | which VM each worker is on |
-| Backup | works with Postgres too |
-
-It does not make one query faster: a task still runs on one VM. It lets more tasks run at once, and keeps heavy jobs away from the web app. Design: [multi-VM](infrastructure/multi-vm.md).
 
 ## What CI runs
 
 | When | What |
 |---|---|
-| Every pull request | structure check, ruff, prettier; backend tests on local disk and again on Azurite; UI build; browser tests; the Docker demo with three real databases and a killed worker; a notebook that tries to reach keys, files and the storage; backup and restore |
+| Every pull request | structure check, ruff, prettier; backend tests on local disk, on Azurite, and with the catalog in Postgres; a master and two workers, one of which is killed during a job; UI build; browser tests; the Docker demo with three real databases and a killed worker; a notebook that tries to reach keys, files and the storage; backup and restore |
 | By hand | `azure-storage.yml`: storage tests on a **real** Azure account. Needs the secret `AZURE_TEST_CONNECTION_STRING`; **not run yet** |
 | With M8 | the deploy workflow, see [decision 0005](adr/0005-deploy-over-ssh-from-github-actions.md) |

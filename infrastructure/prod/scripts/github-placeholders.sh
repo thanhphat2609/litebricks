@@ -20,6 +20,8 @@ done
 
 secrets=(
   PROD_VM_HOST=placeholder.invalid
+  PROD_WORKER_HOSTS=placeholder.invalid
+  POSTGRES_PASSWORD=placeholder
   PROD_SSH_USER=azureuser
   PROD_SSH_PRIVATE_KEY=placeholder
   PROD_SSH_KNOWN_HOSTS=placeholder

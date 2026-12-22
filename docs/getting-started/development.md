@@ -51,6 +51,16 @@ npx azurite-blob --silent --skipApiVersionCheck
 make test-azure
 ```
 
+To run them with the catalog in Postgres, start an empty Postgres and give its address. Each test makes a database of its own:
+
+```bash
+docker run -d -p 5432:5432 -e POSTGRES_USER=litebricks -e POSTGRES_PASSWORD=litebricks postgres:16
+```
+
+```bash
+make test-postgres
+```
+
 ### The container tests
 
 They need Docker and the image, and check that a Python cell cannot reach keys, files or the storage:
