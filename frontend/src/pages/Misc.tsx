@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Link } from 'react-router-dom'
 import { api, ApiError, EmailLoginResult, HistoryRow, LineageRun, Me, QueueInfo, setToken, WorkerInfo } from '../api'
 import { Badge, errMsg, ErrorBox, fmtTime, KeyValues, Spinner, Tabs, useAsync } from '../components/ui'
+import { Engines } from './jobs/shared'
 import Icon, { Logo } from '../components/Icon'
 
 // ================================================================ compute
@@ -84,7 +85,7 @@ export function HistoryPage() {
 interface Principal { name: string; kind: string; is_admin: number; created_at: string }
 interface Audit { id: number; ts: string; principal: string; action: string; securable: string | null; status: string }
 
-const nice = (n: string) =>
+export const nice = (n: string) =>
   n.startsWith('connection:') ? `${n.slice(11)} (external database)` : n.startsWith('volume:') ? `${n.slice(7)} (volume)` : n
 
 /** Admin: how each pipeline run went: which node ran which script version, what it read and what it wrote. */
@@ -111,9 +112,12 @@ function LineageTab() {
               <tr key={t.task_key}>
                 <td>{t.task_key}</td><td><Badge status={t.status} /></td>
                 <td>{t.worker ?? '—'}{t.queue && <small> · queue {t.queue}</small>}</td>
-                <td>{t.script_path ? <><code>{t.script_path}</code> <small>v{t.script_sha}</small></> : '—'}</td>
-                <td>{t.reads.length ? t.reads.map((n) => <div key={n}>{nice(n)}</div>) : <span className="muted">—</span>}</td>
-                <td>{t.writes.length ? t.writes.map((n) => <div key={n}>{nice(n)}</div>) : <span className="muted">—</span>}</td>
+                <td>{t.script_path ? <><code>{t.script_path}</code> <small>v{t.script_sha}</small> <Engines names={t.engines} /></> : '—'}</td>
+                {t.cells.length ? <>
+                  <td>{t.cells.map((c) => <div key={c.cell}><small>cell {c.cell}:</small> {c.reads.map(nice).join(', ') || '—'}</div>)}</td>
+                  <td>{t.cells.map((c) => <div key={c.cell}><small>cell {c.cell}:</small> {c.writes.map(nice).join(', ') || '—'}</div>)}</td></> : <>
+                  <td>{t.reads.length ? t.reads.map((n) => <div key={n}>{nice(n)}</div>) : <span className="muted">—</span>}</td>
+                  <td>{t.writes.length ? t.writes.map((n) => <div key={n}>{nice(n)}</div>) : <span className="muted">—</span>}</td></>}
                 <td><Link to={`/jobs/runs/${r.id}`}>log</Link></td>
               </tr>
             ))}

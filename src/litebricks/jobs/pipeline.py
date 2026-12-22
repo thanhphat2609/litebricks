@@ -144,8 +144,9 @@ def dump_pipeline(job: dict) -> str:
         item: dict[str, Any] = {"key": t["task_key"], "file": t["file_path"]}
         if t["depends_on"]:
             item["depends_on"] = list(t["depends_on"])
-        if t["parameters"]:
-            item["parameters"] = t["parameters"]
+        parameters = {**t["parameters"], **job.get("parameters", {})}       # YAML has parameters per task only
+        if parameters:
+            item["parameters"] = parameters
         if t["max_retries"]:
             item["retries"] = t["max_retries"]
         if t["retry_delay_seconds"]:

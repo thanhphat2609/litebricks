@@ -152,7 +152,7 @@ class Metastore:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.executescript(DDL)
                 have = {r["name"] for r in conn.execute("PRAGMA table_info(lineage)")}
-                for col in ("run_id", "task_key"):      # which job run / task wrote the target (lineage per run)
+                for col in ("run_id", "task_key", "path", "cell"):   # which job run, task, file and notebook cell wrote it
                     if col not in have:
                         conn.execute(f"ALTER TABLE lineage ADD COLUMN {col} TEXT")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_lineage_run ON lineage(run_id)")
@@ -233,23 +233,25 @@ class Metastore:
             (utcnow(), principal, action, securable, status, json.dumps(detail) if detail else None),
         )
 
+    origin: tuple[str | None, str | None] = (None, None)      # notebook file and cell that this process is running
+
     def add_lineage(self, sources: Iterable[str], target: str, entity_type: str,
                     entity_id: str | None = None, task_key: str | None = None) -> None:
         now = utcnow()
         run_id = entity_id if entity_type == "JOB" else None
         if entity_type == "JOB" and task_key is None:
             task_key = os.environ.get("LITEBRICKS_TASK_KEY")   # set by the job runner for the task process
-        rows = [(s, target, entity_type, entity_id, now, run_id, task_key)
+        rows = [(s, target, entity_type, entity_id, now, run_id, task_key, *self.origin)
                 for s in dict.fromkeys(sources) if s != target]
         if not rows and run_id:
             # a job wrote a table that reads nothing from the catalog (e.g. "select 1"): still record the write for the run
             # view, with an empty source that the table-level lineage lists ignore
-            rows = [("", target, entity_type, entity_id, now, run_id, task_key)]
+            rows = [("", target, entity_type, entity_id, now, run_id, task_key, *self.origin)]
         if not rows:
             return
         with self.tx() as conn:
             conn.executemany(
-                "INSERT INTO lineage(source, target, entity_type, entity_id, created_at, run_id, task_key)"
-                " VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO lineage(source, target, entity_type, entity_id, created_at, run_id, task_key, path, cell)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
                 rows,
             )

@@ -69,7 +69,8 @@ def main(sid: str, folder: str) -> int:
         if running:
             raise KeyboardInterrupt
     signal.signal(signal.SIGINT, on_interrupt)
-    runner = NotebookRunner(rt, os.environ["LITEBRICKS_PRINCIPAL"], entity_id=sid)
+    runner = NotebookRunner(rt, os.environ["LITEBRICKS_PRINCIPAL"], entity_id=sid,
+                            path=rt.store.query_one("SELECT path FROM nb_sessions WHERE id=?", (sid,))["path"])
     service = rt.notebooks
     while True:
         item = service.next_cell(sid)

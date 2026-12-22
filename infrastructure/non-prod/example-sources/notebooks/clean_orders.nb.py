@@ -18,3 +18,6 @@
 # MERGE INTO silver.orders AS t USING orders AS s ON t.order_id = s.order_id
 #   WHEN MATCHED THEN UPDATE SET *
 #   WHEN NOT MATCHED THEN INSERT *
+
+# %% [check] every_order_has_a_date_and_quantity
+# SELECT * FROM silver.orders WHERE order_date IS NULL OR quantity <= 0

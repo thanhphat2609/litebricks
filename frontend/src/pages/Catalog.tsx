@@ -6,6 +6,8 @@ import Permissions from '../components/Permissions'
 import {
   Badge, Confirm, DataGrid, Empty, errMsg, ErrorBox, fmtBytes, fmtTime, KeyValues, Modal, Spinner, Tabs, useAsync,
 } from '../components/ui'
+import { fileLabel } from './jobs/shared'
+import { nice } from './Misc'
 import Icon from '../components/Icon'
 
 export default function CatalogPage({ me }: { me: Me }) {
@@ -196,11 +198,18 @@ function History({ name }: { name: string }) {
   )
 }
 
+interface Edge { name: string; entity_type: string; path: string | null; cell: string | null }
+const via = (e: Edge) => (e.path ? `${fileLabel(e.path)}${e.cell ? `, cell ${e.cell}` : ''}` : e.entity_type)
+
 function Lineage({ name, onSelect }: { name: string; onSelect: (s: Selection) => void }) {
-  const l = useAsync(() => api.get<{ upstream: { name: string; entity_type: string }[]; downstream: { name: string; entity_type: string }[] }>(`/api/2.1/unity-catalog/tables/${name}/lineage`), [name])
-  const list = (title: string, items: { name: string; entity_type: string }[]) => (
+  const l = useAsync(() => api.get<{ upstream: Edge[]; downstream: Edge[] }>(`/api/2.1/unity-catalog/tables/${name}/lineage`), [name])
+  const list = (title: string, items: Edge[]) => (
     <div className="lineage-col"><h4>{title}</h4>
-      {items.map((i) => <div key={i.name} className="chip click" onClick={() => onSelect({ kind: 'table', name: i.name, tableType: 'MANAGED' })}>{i.name} <small>via {i.entity_type}</small></div>)}
+      {items.map((i) => {
+        const table = !/^(connection|volume):/.test(i.name)
+        return <div key={`${i.name} ${i.entity_type}`} className={`chip ${table ? 'click' : ''}`} title={i.path ?? undefined}
+          onClick={() => table && onSelect({ kind: 'table', name: i.name, tableType: 'MANAGED' })}>{nice(i.name)} <small>via {via(i)}</small></div>
+      })}
       {!items.length && <span className="muted">none recorded</span>}
     </div>
   )
@@ -208,7 +217,7 @@ function Lineage({ name, onSelect }: { name: string; onSelect: (s: Selection) =>
     <>
       <ErrorBox error={l.error} />
       {l.data && <div className="lineage">{list('Upstream (reads from)', l.data.upstream)}<div className="chip self">{name}</div>{list('Downstream (feeds)', l.data.downstream)}</div>}
-      <p className="hint">Lineage is captured from CREATE TABLE AS, INSERT, CREATE VIEW and from jobs that read then write tables. Only tables you can read are shown.</p>
+      <p className="hint">Lineage is captured by itself from SQL and from notebooks, also through Python cells. Only tables you can read are shown.</p>
     </>
   )
 }

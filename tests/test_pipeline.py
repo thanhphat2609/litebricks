@@ -198,7 +198,7 @@ def test_run_lineage_shows_reads_writes_and_connection_sources(rt, admin, tmp_pa
 
     # the table-level view now starts at the external database
     lin = rt.catalog.get_lineage(admin, "main.default.bronze_orders")
-    assert {"name": "connection:shop", "entity_type": "JOB"} in lin["upstream"]
+    assert {"name": "connection:shop", "entity_type": "JOB", "path": None, "cell": None} in lin["upstream"]
 
 
 def test_run_lineage_is_admin_only(rt, admin):

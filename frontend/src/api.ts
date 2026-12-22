@@ -96,16 +96,17 @@ export interface WorkerInfo { id: string; host: string; queues: string[]; concur
 export interface Job {
   id: string; name: string; description: string | null; owner: string
   schedule: { cron: string; timezone: string; paused: boolean } | null
-  max_concurrent_runs: number; timeout_seconds: number | null; tasks: TaskDef[]
+  max_concurrent_runs: number; timeout_seconds: number | null; tasks: TaskDef[]; parameters: Record<string, any>
   yaml_path: string | null; yaml_sha: string | null
   created_at: string; updated_at: string; last_run?: { id: string; status: string; started_at: string | null; ended_at: string | null } | null
 }
 export interface TaskRun {
   task_key: string; status: string; attempt: number; started_at: string | null; ended_at: string | null; exit_code: number | null; message: string | null
   script_path: string | null; script_sha: string | null; host: string | null; worker: string | null; queue: string | null
+  engines: string | null; checks: { name: string; bad_rows: number }[]
 }
-export interface LineageTask extends TaskRun { reads: string[]; writes: string[] }
-export interface LineageRun extends Omit<Run, 'tasks' | 'parameters'> { tasks: LineageTask[] }
+export interface LineageTask extends TaskRun { reads: string[]; writes: string[]; cells: { cell: string; reads: string[]; writes: string[] }[] }
+export interface LineageRun extends Omit<Run, 'tasks' | 'parameters' | 'definition'> { tasks: LineageTask[] }
 export interface EmailLoginResult {
   status: 'OK' | 'NEEDS_NAME'; token?: string; is_new?: boolean; email?: string
   user?: { name: string; display_name: string; email: string; is_admin: boolean }
@@ -114,6 +115,7 @@ export interface Run {
   id: string; job_id: string; job_name: string; status: string; trigger: string; run_as: string
   parameters: Record<string, any>; scheduled_for: string | null; created_at: string
   started_at: string | null; ended_at: string | null; message: string | null; tasks: TaskRun[]
+  definition: TaskDef[]; repairs: number
   yaml_path: string | null; yaml_sha: string | null
 }
 export interface WsObject { name: string; path: string; type: 'FILE' | 'DIRECTORY'; size: number | null; modified: string }

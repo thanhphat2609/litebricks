@@ -66,6 +66,8 @@ export default function CellView({ cell, run, connections, first, last, onChange
         {!text && <button className="icon-btn" title="Run this cell (Ctrl+Enter)" aria-label="Run cell" disabled={isActive(run)} onClick={onRun}>
           {run?.status === 'RUNNING' ? <Spinner /> : <Icon name="play" size={16} />}</button>}
         <span className={`engine ${engine.toLowerCase()}`} title={text ? 'Notes' : `This cell runs on ${engine}`}>{engine}</span>
+        {cell.kind === 'check' && <><strong className="small">Check</strong><input aria-label="Check name" placeholder="no_bad_rows" value={cell.name ?? ''}
+          onChange={(e) => onChange({ name: e.target.value.trim() || null })} /><span className="muted small">lists bad rows; passes when there are none</span></>}
         {cell.kind === 'sql' && <>
           <input aria-label="Result name" placeholder="result name" value={cell.name ?? ''} title="Later cells can use the result by this name"
             onChange={(e) => onChange({ name: e.target.value.trim() || null })} />
@@ -82,7 +84,7 @@ export default function CellView({ cell, run, connections, first, last, onChange
         <button className="icon-btn" title="Delete cell" aria-label="Delete cell" onClick={onRemove}><Icon name="trash" size={15} /></button>
       </div>
       {editing
-        ? <CodeEditor autoHeight value={cell.source} onChange={(source) => onChange({ source })} language={cell.kind}
+        ? <CodeEditor autoHeight value={cell.source} onChange={(source) => onChange({ source })} language={cell.kind === 'check' ? 'sql' : cell.kind}
             onRun={text ? () => setEditing(false) : onRun} onSave={onSave} />
         : <div className="nb-markdown" onDoubleClick={() => setEditing(true)}><Markdown text={cell.source} /></div>}
       {!!run?.outputs.length && <div className="nb-out">{run.outputs.map((o, i) => <OutputView key={i} out={o} />)}</div>}

@@ -128,7 +128,8 @@ def run(a: argparse.Namespace) -> int:
     for j in api.call("GET", "/api/2.1/jobs")["jobs"]:          # start clean: a job from an earlier run of this script
         if j["name"] == "lakehouse_demo":
             api.call("DELETE", f"/api/2.1/jobs/{j['id']}")
-    jid = api.call("POST", "/api/2.1/jobs", {"name": "lakehouse_demo", "tasks": [
+    jid = api.call("POST", "/api/2.1/jobs", {"name": "lakehouse_demo",
+        "schedule": {"cron": "0 2 * * *", "timezone": "UTC", "paused": True}, "tasks": [
         {"task_key": n, "file_path": f"{HOME}/{n}.nb.py", "depends_on": d} for n, d in TASKS.items()]})["id"]
 
     print("4. run", end=" ", flush=True)
@@ -141,13 +142,17 @@ def run(a: argparse.Namespace) -> int:
         time.sleep(1)
     print(st["status"])
     for t in st["tasks"]:
-        print(f"   {t['task_key']:26} {t['status']}")
+        checks = "".join(f"  check {c['name']}: {c['bad_rows']} bad rows" for c in t["checks"])
+        print(f"   {t['task_key']:26} {t['status']:10} {t['engines'] or ''}{checks}")
     if st["status"] != "SUCCESS":
         for t in st["tasks"]:
             if t["status"] != "SUCCESS":
                 print(f"--- log of {t['task_key']}")
                 print(api.call("GET", f"/api/2.1/jobs/runs/{rid}/tasks/{t['task_key']}/log")["text"][-2500:])
         return 1
+
+    if sum(len(t["checks"]) for t in st["tasks"]) != 2:
+        failures.append("data checks")
 
     print("5. row counts")
     for table, want in EXPECT.items():
