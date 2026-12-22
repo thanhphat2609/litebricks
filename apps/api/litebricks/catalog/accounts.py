@@ -1,8 +1,8 @@
-"""Email sign-in (demo mode): one email address = one account; the display name becomes the storage name.
+"""People who sign in: one email address = one account; the display name becomes the storage name.
 
-``LITEBRICKS_AUTH_MODE=email`` enables it. There is **no verification that the person owns the address**, so anyone who
-types the admin address becomes admin: use it only on a private demo (a private Codespace port, localhost). Production
-needs real verification (e.g. Google Sign-In) or the default token mode.
+``LITEBRICKS_AUTH_MODE=google``: Google verifies the address (``google.py``).
+``LITEBRICKS_AUTH_MODE=email``: a demo with **no verification that the person owns the address**, so anyone who types
+the admin address becomes admin: use it only on a private demo (a private Codespace port, localhost).
 
 Rules
 * The configured admin email (default ``admin@gmail.com``) signs in as the ``admin`` user (admin pages).
@@ -21,7 +21,8 @@ import re
 import sqlite3
 import unicodedata
 
-from ..errors import BadRequest, LiteBricksError, NotFound
+from ..errors import BadRequest, LiteBricksError, NotFound, PermissionDenied, Unauthenticated
+from .google import GoogleSignIn
 from .models import Principal
 from .store import utcnow
 
@@ -96,6 +97,7 @@ class AccountService:
         self.store = rt.store
         self.settings = rt.settings
         self.store.register_ddl(DDL)
+        self.google = GoogleSignIn(rt.settings)
         self._hits: dict[str, list[float]] = {}
 
     def throttle(self, key: str, limit: int = 30, window: float = 60.0) -> None:
@@ -109,12 +111,15 @@ class AccountService:
         hits.append(now)
         self._hits[key] = hits
 
-    @property
-    def enabled(self) -> bool:
-        return self.settings.auth_mode == "email"
-
     def _canon(self, email: str) -> str:
-        return canonical_email(email, self.settings.allowed_email_domains)
+        """The address as one identity, when it may sign in. The admin always may."""
+        s, canon = self.settings, canonical_email(email)
+        known = {canonical_email(e) for e in (s.admin_email, *s.allowed_emails)}
+        if canon in known or canon.rsplit("@", 1)[1] in s.allowed_email_domains:
+            return canon
+        if s.auth_mode == "google":
+            raise PermissionDenied(f"{canon} may not sign in here. Ask the admin to add it")
+        raise BadRequest(f"Sign-in is limited to these email domains: {', '.join(s.allowed_email_domains)}")
 
     def profile(self, principal_name: str) -> dict | None:
         row = self.store.query_one("SELECT email, display_name FROM user_profiles WHERE principal=?", (principal_name,))
@@ -142,9 +147,24 @@ class AccountService:
         }
 
     def login(self, email: str, name: str | None = None) -> dict:
-        """Sign in (or register). Returns ``{"status": "NEEDS_NAME"}`` when the email is new and no name was given."""
-        if not self.enabled:
+        """Demo sign-in: believes the address."""
+        if self.settings.auth_mode != "email":
             raise NotFound("Email sign-in is not enabled on this server")
+        return self._sign_in(email, name)
+
+    def google_login(self, ticket: str, name: str | None = None) -> dict:
+        """The last step of Google Sign-In: ``ticket`` stands for an address that Google has verified."""
+        who = self.google.tickets.get(ticket, remove=False)
+        if who is None:
+            raise Unauthenticated("This sign-in is too old. Please try again")
+        result = self._sign_in(who["email"], name)
+        if result["status"] == "OK":
+            self.google.tickets.get(ticket, remove=True)
+            return result
+        return {**result, "suggested_name": who["name"]}
+
+    def _sign_in(self, email: str, name: str | None) -> dict:
+        """Sign in (or register). Returns ``{"status": "NEEDS_NAME"}`` when the email is new and no name was given."""
         canon = self._canon(email)
         admin_canon = canonical_email(self.settings.admin_email)
         if canon == admin_canon:
@@ -153,12 +173,12 @@ class AccountService:
                 "INSERT OR IGNORE INTO user_profiles(email, principal, display_name, created_at) VALUES (?,?,?,?)",
                 (canon, "admin", "Admin", utcnow()),
             )
-            self.store.audit("admin", "EMAIL_LOGIN", "admin")
+            self.store.audit("admin", "SIGN_IN", "admin")
             return self._session("admin", "Admin", canon, False)
 
         row = self.store.query_one("SELECT principal, display_name FROM user_profiles WHERE email=?", (canon,))
         if row:
-            self.store.audit(row["principal"], "EMAIL_LOGIN", row["principal"])
+            self.store.audit(row["principal"], "SIGN_IN", row["principal"])
             return self._session(row["principal"], row["display_name"], canon, False)
 
         if not (name or "").strip():
@@ -185,5 +205,5 @@ class AccountService:
             raise NameTaken(
                 f"The name '{display}' is already used by another account. Please choose another name."
             ) from None
-        self.store.audit(slug, "EMAIL_REGISTER", slug, detail={"display_name": display})
+        self.store.audit(slug, "REGISTER", slug, detail={"display_name": display})
         return self._session(slug, display, canon, True)

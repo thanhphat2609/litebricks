@@ -10,6 +10,7 @@ Short records of decisions that are costly to change. Add one when you choose be
 | [0004](0004-azure-blob-only.md) | Azure Blob only |
 | [0005](0005-deploy-over-ssh-from-github-actions.md) | Deploy over SSH from GitHub Actions |
 | [0006](0006-repository-structure.md) | Repository structure |
+| [0007](0007-python-cells-in-containers.md) | Python cells run in containers of their own |
 
 ```
 # NNNN Title

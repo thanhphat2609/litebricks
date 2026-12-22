@@ -24,6 +24,7 @@ from croniter import croniter
 
 from ..catalog.models import Principal
 from ..errors import BadRequest, Conflict
+from ..sandbox.docker import prepare
 from .checks import JobChecks
 from .definitions import JobDefinitions
 from .queue import TaskQueue
@@ -85,6 +86,7 @@ class JobService(JobChecks, JobDefinitions, JobRuns):
                 self.worker.start()
                 self.notebook_host = NotebookHost(self.rt, self.settings.max_notebooks)
                 self.notebook_host.start()
+                prepare(self.rt)
 
     def shutdown(self) -> None:
         """Tasks running in this process go back to the queue and continue after the next start."""

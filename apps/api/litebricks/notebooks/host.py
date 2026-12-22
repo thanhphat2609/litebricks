@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..jobs.process import kill_tree, popen, task_env, worker_id
+from ..sandbox import docker
 from .service import QUEUE
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ class NotebookHost:
             if settings.storage.remote:  # helper files next to the notebook
                 here = scratch / "files"
                 self.rt.workspace.fs.sync_down(folder, here)
-            env = task_env(settings, s["user"])
+            env = task_env(settings, s["user"], s["id"], self.id)
             with (scratch / "kernel.log").open("ab") as out:
                 proc = popen(
                     [sys.executable, "-u", "-m", "litebricks.notebooks.kernel", s["id"], str(here)],
@@ -134,5 +135,7 @@ class NotebookHost:
     def _end(self, sid: str, message: str | None) -> None:
         k = self.kernels.pop(sid)
         kill_tree(k.proc)
+        if self.rt.settings.sandbox == "docker":
+            docker.remove(sid)
         shutil.rmtree(k.scratch, ignore_errors=True)
         self.service.end(sid, message)

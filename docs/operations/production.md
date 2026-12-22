@@ -1,14 +1,14 @@
 # Production
 
-**Not ready yet.** Today LiteBricks is good for development, demos and a small group that trusts each other. Milestones 5 and 7 of the [roadmap](../roadmap.md) make it ready.
+**Not ready yet.** A team can share a server, but the deploy on Azure is milestone 7 of the [roadmap](../roadmap.md) and nothing has run on a real account.
 
 | Needed | State |
 |---|---|
-| Real sign-in | access tokens work; Google Sign-In is milestone 5 |
-| Code kept apart | a notebook or job is a process with the server's file access, **not a sandbox**; milestone 5 gives each task a container |
+| Real sign-in | [Google Sign-In](sign-in.md) is built; not tried with a real Google client |
+| Code kept apart | built: Python cells run in containers, see [decision 0007](../adr/0007-python-cells-in-containers.md) |
 | One-VM compose file with HTTPS, and deploy from GitHub | milestone 7, see [decision 0005](../adr/0005-deploy-over-ssh-from-github-actions.md) |
 | Several VMs | designed only, see [Many VMs](../infrastructure/multi-vm.md) |
-| Backup | by hand, see below |
+| Backup | built: `litebricks backup` and `restore`; a schedule and a copy off the VM come with milestone 7 |
 
 ## Prepare the GitHub secrets and variables
 
@@ -20,19 +20,31 @@ bash infrastructure/prod/scripts/github-placeholders.sh
 
 It never replaces a value that exists. Put in the real values later in **Settings > Secrets and variables > Actions**.
 
-## Back up
+## Back up and restore
 
-The data folder holds the catalog (`metastore.db`) and **`secret.key`**. Without that key, saved connection passwords cannot be read again. For the non-prod stack:
+`litebricks backup <folder>` writes the data folder to one file, also while the server runs. `--keep 7` keeps the 7 newest. For the non-prod stack:
 
 ```bash
-docker run --rm -v litebricks-nonprod_lb_data:/data -v "$PWD":/backup alpine tar czf /backup/lb_data-$(date +%F).tgz -C /data .
+make backup
 ```
 
-Tables, notebooks and logs are in the storage account; use its own backup (soft delete, versions).
+The file holds the catalog and **`secret.key`**, without which saved connection passwords cannot be read again. So keep it as safe as a password, on another machine.
+With Azure Blob, tables, notebooks and logs are in the storage account and **not** in the file: turn on soft delete and versions there.
+
+To restore, stop LiteBricks and use an **empty** data folder; `restore` never replaces data:
+
+```bash
+litebricks --home ./lb_data restore litebricks-20261222-020000.tgz
+```
+
+The newest blobs can be ahead of an older catalog: a table that was made after the backup is then in the storage but not in the catalog.
 
 ## Security
 
-- Permissions are checked for SQL and the API. They do not stop Python code from reading files the server can read. Give accounts only to people you trust.
+- Permissions are checked for SQL and the API. Python cells run in containers without keys, other people's files, or a way to the storage.
+- **On an Azure VM, block the managed identity for these containers**, or a cell can ask for the storage token. Milestone 7 does this in the setup script; until then run on the VM:
+  `sudo iptables -I DOCKER-USER -i lb-sandbox -d 169.254.169.254 -j DROP`. Not tried on Azure yet.
+- Workers can use the Docker socket, which is as good as root on the VM. They run no user code, except `.py` files of admins.
 - Non-admins only open `Users/<name>/`, and a job only runs files from its owner's folder. Nobody can run another person's changeable code with their own rights.
 - DuckDB runs without access to files or the internet, except the volumes the caller may read.
 - Tokens are stored as hashes. TLS is not built in: listen on `127.0.0.1`, or put HTTPS in front.

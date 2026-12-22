@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from croniter import croniter
 
 from ..errors import BadRequest, PermissionDenied
+from ..notebooks.format import is_notebook
 
 _KEY_RE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
 
@@ -65,6 +66,10 @@ class JobChecks:
         if any(seg == ".." for seg in rel.split("/")):
             raise PermissionDenied(f"Task file '{file_path}' is outside the workspace")
         self._check_owner_path(owner, rel)
+        # a script uses the litebricks library, so it runs next to the storage key
+        trusted = self.settings.sandbox == "process" or self.rt.catalog.get_principal(owner).is_admin
+        if not is_notebook(rel) and not trusted:
+            raise PermissionDenied(f"'{rel}': on this server only admins can run .py files. Use a notebook")
         if must_exist and not self.rt.workspace.fs.is_file(rel):
             raise BadRequest(f"Task file '{rel}' does not exist in the workspace")
         return rel

@@ -7,24 +7,6 @@ from collections.abc import Callable
 Emit = Callable[[dict], None]
 
 
-class _Out:
-    """Stands in for stdout and stderr while a Python cell runs."""
-
-    encoding = "utf-8"
-
-    def __init__(self, emit: Emit):
-        self.emit = emit
-
-    def write(self, text: str) -> int:
-        if text:
-            self.emit({"type": "text", "text": text})
-        return len(text)
-
-    def flush(self) -> None: ...
-    def isatty(self) -> bool:
-        return False
-
-
 def _as_text(out: dict) -> str:
     if out["type"] != "table":
         return out["text"] if out["text"].endswith("\n") else out["text"] + "\n"

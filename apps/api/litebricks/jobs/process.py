@@ -22,7 +22,7 @@ def worker_id(name: str | None = None, suffix: str = "") -> tuple[str, str]:
     return host, (name or os.environ.get("LITEBRICKS_WORKER_ID") or f"{host}-{uuid.uuid4().hex[:6]}") + suffix
 
 
-def task_env(s: Settings, user: str) -> dict[str, str]:
+def task_env(s: Settings, user: str, task: str, worker: str) -> dict[str, str]:
     """Environment of a process that works as ``user``, with the memory and thread limits of this worker."""
     env = {
         **os.environ,
@@ -31,6 +31,9 @@ def task_env(s: Settings, user: str) -> dict[str, str]:
         "LITEBRICKS_DUCKDB_MEMORY_LIMIT": s.duckdb_memory_limit,
         "LITEBRICKS_DUCKDB_THREADS": str(s.duckdb_threads),
         "POLARS_MAX_THREADS": os.environ.get("POLARS_MAX_THREADS") or str(s.duckdb_threads),
+        "LITEBRICKS_SANDBOX": s.sandbox,
+        "LITEBRICKS_SANDBOX_TASK": task,
+        "LITEBRICKS_SANDBOX_WORKER": worker,
         "PYTHONUNBUFFERED": "1",
         "PYTHONIOENCODING": "utf-8",
     }

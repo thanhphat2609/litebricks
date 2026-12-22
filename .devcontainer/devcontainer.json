@@ -8,5 +8,5 @@
   "forwardPorts": [8000],
   "portsAttributes": { "8000": { "label": "LiteBricks UI", "onAutoForward": "openBrowser" } },
   "postCreateCommand": "cp -n infrastructure/non-prod/.env.example infrastructure/non-prod/.env && cp -n infrastructure/non-prod/example-sources/.env.example infrastructure/non-prod/example-sources/.env",
-  "postStartCommand": "cd infrastructure/non-prod && docker compose up -d --build && cd example-sources && docker compose up -d"
+  "postStartCommand": "cd infrastructure/non-prod && DOCKER_GID=$(stat -Lc %g /var/run/docker.sock) docker compose up -d --build && cd example-sources && docker compose up -d"
 }

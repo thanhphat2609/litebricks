@@ -2,7 +2,7 @@
 
 A small, Databricks-like data platform on one server. SQL runs on **DuckDB**, Python runs on **Polars**, and tables are **Delta Lake** on Azure Blob Storage or local disk. No Spark, no cluster, no YAML: users write notebooks.
 
-> **Status: milestones 1 to 4 are done.** Notebooks with SQL and Python cells, jobs as graphs of notebooks, queues with workers, a database and code folder for every user, sharing, connections to MySQL, PostgreSQL and SQL Server, and lineage work end to end and are tested in CI. **Not done:** Google Sign-In and separated code (milestone 5), and a run on real Azure (milestone 7). See the [roadmap](docs/roadmap.md).
+> **Status: milestones 1 to 5 are done.** Notebooks with SQL and Python cells, jobs as graphs of notebooks, queues with workers, a database and code folder for every user, sharing, connections to MySQL, PostgreSQL and SQL Server, lineage, Google Sign-In, Python in containers of its own, and backup are tested in CI. **Not done:** a run on real Azure (milestone 7), and a sign-in with a real Google client. See the [roadmap](docs/roadmap.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/ui-home-dark.png">
@@ -33,10 +33,13 @@ flowchart LR
   etl[Worker: etl] --> meta
   heavy[Worker: heavy] --> meta
   nb[Worker: interactive<br/>open notebooks] --> meta
-  api --> engine{{DuckDB and Polars}}
+  api --> engine{{SQL engine<br/>DuckDB, Delta}}
   etl --> engine
   heavy --> engine
   nb --> engine
+  etl <-->|pipe| py[Python cells<br/>one container each,<br/>no keys]
+  heavy <-->|pipe| py
+  nb <-->|pipe| py
   engine --> blob[(Azure Blob or local disk<br/>Delta tables, volumes,<br/>notebooks, logs)]
   src[(MySQL, PostgreSQL,<br/>SQL Server)] -->|connections| engine
 ```
@@ -65,4 +68,4 @@ Every file is listed in the [codemap](docs/architecture/codemap.md).
 
 ## Security in short
 
-Permissions are checked for SQL and the API. A notebook or job is still a process with the server's file access, so **only trusted people may use a shared server** until milestone 5. The demo's email sign-in does not check the address. Details: [Production](docs/operations/production.md).
+Permissions are checked for SQL and the API. Python cells run in containers of their own that hold no key and no files of other people, when `LITEBRICKS_SANDBOX=docker` is set (it is, in the Docker stacks). The demo's email sign-in does not check the address; [Google Sign-In](docs/operations/sign-in.md) does. Details: [Production](docs/operations/production.md).

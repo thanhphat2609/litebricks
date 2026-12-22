@@ -4,7 +4,6 @@ import os
 import signal
 import time
 
-import polars as pl
 import pytest
 from conftest import make_user
 from fastapi.testclient import TestClient
@@ -72,7 +71,7 @@ def test_sql_to_polars_to_sql(rt, nb):
     nb("CREATE TABLE an.silver.orders AS SELECT * FROM (VALUES (1, 10.5), (1, 4.5), (2, 1.0)) t(customer_id, amount)")
     out = nb("SELECT * FROM an.silver.orders", name="orders")
     assert out[0]["type"] == "table" and len(out[0]["rows"]) == 3
-    assert isinstance(nb.runner.vars["orders"], pl.LazyFrame)
+    assert nb("type(orders).__name__", "python")[0]["text"] == "LazyFrame\n"
     out = nb(
         "import polars as pl\ntop = orders.group_by('customer_id').agg(pl.col('amount').sum().alias('total'))\n"
         "print('ready')\ntop.sort('customer_id')",
@@ -212,7 +211,7 @@ def test_a_killed_process_is_reported(live, admin):
     live.notebooks.run(admin, NB, cells(f"import os\nos.kill(os.getpid(), {int(signal.SIGKILL)})"))
     s = wait_idle(live, admin)
     assert s["cells"][0]["status"] == "FAILED" and "too much memory" in s["cells"][0]["outputs"][0]["text"]
-    assert s["session"]["status"] == "CLOSED"
+    assert s["session"]["status"] == "RUNNING"  # only Python ended; the next cell starts it again
     live.notebooks.run(admin, NB, cells("'fine again'"))
     assert wait_idle(live, admin)["cells"][0]["status"] == "SUCCESS"
 

@@ -1,6 +1,6 @@
 # Roadmap
 
-Simple, notebook-first, on Azure. Milestones 1 to 4 are done. The [first plan](research/first-plan.md) is kept as history.
+Simple, notebook-first, on Azure. Milestones 1 to 5 are done. The [first plan](research/first-plan.md) is kept as history.
 
 ## Principles
 
@@ -20,17 +20,15 @@ Simple, notebook-first, on Azure. Milestones 1 to 4 are done. The [first plan](r
 | **M4** (done) | **Notebook jobs.** Graph made in the UI, schedule, queue per task, parameters, data checks, repair run, lineage per cell | the nightly demo job is made only by clicking; repair reruns only the failed notebook and what follows |
 | UI round (done) | Home page, one menu item for jobs and runs, times in words, lineage graph, small first load, phone menu | browser tests in CI |
 | Structure (done) | `apps/api`, `apps/web`, small files, this docs folder, a structure check in CI | `make lint` passes |
-| **M5** (next) | **Safe for a team.** Google Sign-In, one container per task, backup and restore | a Python cell cannot read another user's files or any storage key |
-| **M6** | **Compute page and tuning.** Queue length, RAM per run, table compaction | results published at 1, 10 and 100 GB |
+| **M5** (done) | **Safe for a team.** Google Sign-In, one container per notebook and task for Python, backup and restore | a Python cell cannot read another user's files or any storage key |
+| **M6** (next) | **Compute page and tuning.** Queue length, RAM per run, table compaction | results published at 1, 10 and 100 GB |
 | **M7** | **Azure demo.** One VM, a real storage account, managed identity, HTTPS, deployed by CD | the runbook works on Azure from an empty server |
 | Later | stored API keys, Postgres and [worker VMs](infrastructure/multi-vm.md), a laptop client, other clouds | |
-
-**Until M5, notebooks run with the server's file access, so only trusted people may use a shared server.**
 
 ## What CI runs
 
 | When | What |
 |---|---|
-| Every pull request | structure check, ruff, prettier; backend tests on local disk and again on Azurite; UI build; browser tests; the Docker demo with three real databases and a killed worker |
+| Every pull request | structure check, ruff, prettier; backend tests on local disk and again on Azurite; UI build; browser tests; the Docker demo with three real databases and a killed worker; a notebook that tries to reach keys, files and the storage; backup and restore |
 | By hand | `azure-storage.yml`: storage tests on a **real** Azure account. Needs the secret `AZURE_TEST_CONNECTION_STRING`; **not run yet** |
 | With M7 | the deploy workflow, see [decision 0005](adr/0005-deploy-over-ssh-from-github-actions.md) |

@@ -2,6 +2,9 @@
 PY ?= $(if $(wildcard .venv/bin/python),$(CURDIR)/.venv/bin/python,python3)
 RUFF ?= $(if $(wildcard .venv/bin/ruff),$(CURDIR)/.venv/bin/ruff,ruff)
 NONPROD = infrastructure/non-prod
+# the group that may use the Docker socket (0 with Docker Desktop)
+DOCKER_GID ?= $(shell stat -Lc %g /var/run/docker.sock 2>/dev/null || echo 0)
+BACKUPS ?= $(CURDIR)/backups
 
 setup: ## install everything for development into .venv and node_modules
 	python3 -m venv .venv && .venv/bin/pip install -e "apps/api[dev]"
@@ -31,9 +34,14 @@ format: ## apply ruff and prettier
 	cd apps/web && npm run format
 up:   ## start the non-prod stack: LiteBricks, workers, Azurite
 	@test -f $(NONPROD)/.env || cp $(NONPROD)/.env.example $(NONPROD)/.env
-	docker compose -f $(NONPROD)/docker-compose.yml up -d --build
+	DOCKER_GID=$(DOCKER_GID) docker compose -f $(NONPROD)/docker-compose.yml up -d --build
 down: ## stop it (data stays)
 	docker compose -f $(NONPROD)/docker-compose.yml down
+backup: ## back up the running non-prod stack into ./backups (keeps the 7 newest)
+	mkdir -p $(BACKUPS)
+	docker compose -f $(NONPROD)/docker-compose.yml exec -T litebricks litebricks backup /tmp/backups --keep 1
+	docker compose -f $(NONPROD)/docker-compose.yml cp litebricks:/tmp/backups/. $(BACKUPS)
+	ls -1 $(BACKUPS)/litebricks-*.tgz | sort -r | tail -n +8 | xargs -r rm --
 screenshots: ## refresh docs/images (needs `make build` and `litebricks` on the PATH)
 	cd apps/web && npm run screenshots
 docs: ## check that the docs site builds

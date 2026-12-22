@@ -1,5 +1,6 @@
 """Runs the cells of one notebook: SQL on DuckDB, Python with Polars, and both see each other's results by name.
 
+* Python cells run in a process or container of their own (``sandbox/``); this process holds the storage key.
 * A named SQL cell puts its result into Python as a ``polars.LazyFrame``.
 * SQL can read every Polars frame that exists in Python by its name, before it looks for a table with that name.
 * Parameters are the dictionary ``params`` in Python and ``:name`` in SQL. ``run_date`` is always there.
@@ -10,28 +11,26 @@ from __future__ import annotations
 
 import ast
 import json
-import linecache
 import sys
-import traceback
 from collections.abc import Callable
-from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
-import pyarrow as pa
 
-from ..engine.sql import Ctx, Frame, QueryResult, _json_safe
+from ..engine.sql import Ctx, Frame, QueryResult
 from ..errors import BadRequest, LiteBricksError
+from ..sandbox.child import table_of
+from ..sandbox.client import Died, Sandbox, Stopped
 from .format import Cell
-from .output import Emit, _as_text, _Out
+from .output import Emit, _as_text
 from .params import fill
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
 
 SHOWN_ROWS = 1000
-FRAMES = (pl.DataFrame, pl.LazyFrame, pa.Table)
 
 
 class CellError(Exception):
@@ -50,6 +49,22 @@ def engine_of(cell: Cell, rt: Runtime | None = None) -> str:
     return "DuckDB"
 
 
+class _PythonFrame(Frame):
+    """A frame that lives in Python; ``data`` brings it here."""
+
+    def __init__(self, runner: NotebookRunner, name: str):
+        self.runner, self.name, self.sources = runner, name, runner.sources.get(name, [])
+
+    @cached_property
+    def data(self) -> pl.DataFrame:
+        try:
+            return self.runner.sandbox.fetch(self.name)
+        except Stopped:
+            raise KeyboardInterrupt from None
+        except Died as e:
+            raise BadRequest(str(e)) from None
+
+
 class NotebookRunner:
     def __init__(
         self,
@@ -59,27 +74,26 @@ class NotebookRunner:
         entity_id: str | None = None,
         path: str | None = None,
         params: dict[str, Any] | None = None,
+        folder: str | None = None,
     ):
         self.path = path
         self.rt, self.user = rt, user
         self.entity = (entity_type, entity_id)
         p = rt.principal(user)
         self.ctx = Ctx(rt.databases.ensure(p), "default" if p.is_admin else "raw")
-        self.vars: dict[str, Any] = {
-            "__name__": "__main__",
-            "__builtins__": __builtins__,
-            "params": {"run_date": date.today().isoformat(), **(params or {})},
-        }
+        self.params: dict[str, Any] = {"run_date": date.today().isoformat(), **(params or {})}
+        self.folder = folder  # the notebook's folder on this disk, for helper files
+        self.sandbox: Sandbox | None = None  # started by the first Python cell
+        self.results: dict[str, pl.DataFrame] = {}  # results of SQL cells that Python does not have yet
+        self.frames: set[str] = set()  # names of the frames in Python
         self.on_check: Callable[[str, int], None] = lambda name, bad_rows: None
         self.sources: dict[str, list[str]] = {}  # variable -> tables its data came from (for lineage)
-        self.count = 0
 
     # ================================================================== entry point
     def run(self, cell: Cell, emit: Emit, label: str | None = None) -> None:
         """Run one cell; results go to ``emit``. Raises CellError when it fails."""
         if cell.kind == "markdown" or not cell.source.strip():
             return
-        self.count += 1
         self.rt.store.origin = (self.path, cell.name or label)  # lineage points to this cell
         try:
             if cell.kind == "python":
@@ -95,18 +109,20 @@ class NotebookRunner:
 
     # ================================================================== SQL
     def _frames(self) -> dict[str, Frame]:
-        return {k.lower(): Frame(v, self.sources.get(k, [])) for k, v in self.vars.items() if isinstance(v, FRAMES)}
-
-    def _params(self) -> dict[str, Any]:
-        params = self.vars.get("params")
-        return params if isinstance(params, dict) else {}
+        """Every frame by its name. Those in Python are copied to us only when a statement reads them."""
+        frames: dict[str, Frame] = {}
+        for k in self.frames:
+            frames[k.lower()] = _PythonFrame(self, k)
+        for k, df in self.results.items():
+            frames[k.lower()] = Frame(df, self.sources.get(k, []))
+        return frames
 
     def _execute(self, sql: str, keep: bool) -> QueryResult:
         self.ctx.frames, self.ctx.keep = self._frames(), keep
         p = self.rt.principal(self.user)  # read again each time: a revoked right counts at once
         return self.rt.sql.execute(
             p,
-            fill(sql, self._params()),
+            fill(sql, self.params),
             limit=SHOWN_ROWS,
             entity_type=self.entity[0],
             entity_id=self.entity[1],
@@ -140,86 +156,49 @@ class NotebookRunner:
 
     def _remote(self, cell: Cell, emit: Emit) -> None:
         handle = self.rt.connections.open(self.rt.principal(self.user), cell.connection)
-        df = handle.read(fill(cell.source, self._params(), backslash=handle.type == "mysql").strip().rstrip(";"))
+        df = handle.read(fill(cell.source, self.params, backslash=handle.type == "mysql").strip().rstrip(";"))
         if cell.name:
             self._keep(cell.name, df, [f"connection:{handle.name}"])
-        self._show(df, emit)
+        emit(table_of(df))
 
     def _keep(self, name: str, df: pl.DataFrame, sources: list[str]) -> None:
-        self.vars[name] = df.lazy()
+        self.results[name] = df
         self.sources[name] = list(dict.fromkeys(sources))
 
     # ================================================================== Python
     def _python(self, source: str, emit: Emit) -> None:
-        filename = f"<cell {self.count}>"
-        linecache.cache[filename] = (len(source), None, [x + "\n" for x in source.split("\n")], filename)
-        self.vars["display"] = lambda *values: [self._show(v, emit) for v in values] and None
-        before = {k: id(v) for k, v in self.vars.items()}
-        out = _Out(emit)
+        if self.sandbox is None:
+            self.sandbox = Sandbox(self.rt.settings, self.folder, self.params)
         try:
-            tree = ast.parse(source, filename)
-            last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
-            with redirect_stdout(out), redirect_stderr(out):
-                exec(compile(tree, filename, "exec"), self.vars)
-                if last is not None:
-                    value = eval(compile(ast.Expression(last.value), filename, "eval"), self.vars)
-                    if value is not None:
-                        self._show(value, emit)
-        except SystemExit as e:
-            if e.code not in (None, 0):
-                raise CellError(f"The cell called exit({e.code!r})") from None
-        except KeyboardInterrupt:
-            raise
-        except BaseException as e:  # noqa: BLE001 - user code may raise anything
-            raise CellError(self._trace(e)) from None
-        finally:
-            self._track(source, before)
+            r = self.sandbox.run(source, emit, self.results)
+        except Stopped:
+            raise KeyboardInterrupt from None
+        except Died as e:
+            self.close()
+            self.results, self.frames, self.sources = {}, set(), {}
+            raise CellError(str(e)) from None
+        self.frames, self.params = set(r["frames"]), r["params"]
+        self._track(source, r["changed"])
+        if r["error"]:
+            raise CellError(r["error"])
 
-    def _track(self, source: str, before: dict[str, int]) -> None:
+    def _track(self, source: str, changed: list[str]) -> None:
         """New frames come from every frame that the cell mentions."""
         try:
             used = {n.id for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Name)}
-        except SyntaxError:
+        except (SyntaxError, ValueError):
             return
         sources = list(dict.fromkeys(s for name in used for s in self.sources.get(name, [])))
-        for k, v in self.vars.items():
-            if isinstance(v, FRAMES) and before.get(k) != id(v):
-                self.sources[k] = sources
+        self.sources.update(dict.fromkeys(changed, sources))
 
-    @staticmethod
-    def _trace(e: BaseException) -> str:
-        """The traceback from the user's cell on, without the frames of LiteBricks."""
-        if isinstance(e, SyntaxError):
-            return "".join(traceback.format_exception_only(e)).strip()
-        tb = e.__traceback__
-        while tb is not None and not tb.tb_frame.f_code.co_filename.startswith("<cell"):
-            tb = tb.tb_next
-        return "".join(traceback.format_exception(type(e), e, tb)).strip()
+    def interrupt(self) -> bool:
+        """True when Python is busy and was told to stop; it then ends the cell itself."""
+        return self.sandbox is not None and self.sandbox.interrupt()
 
-    # ================================================================== showing values
-    @staticmethod
-    def _show(value: Any, emit: Emit) -> None:
-        more = False
-        if isinstance(value, pl.LazyFrame):
-            value = value.head(SHOWN_ROWS + 1).collect()
-            value, more = value.head(SHOWN_ROWS), value.height > SHOWN_ROWS
-        elif isinstance(value, pa.Table):
-            value = pl.from_arrow(value.slice(0, SHOWN_ROWS + 1))
-        elif isinstance(value, pl.Series):
-            value = value.to_frame(value.name or "value")
-        if not isinstance(value, pl.DataFrame):
-            emit({"type": "text", "text": f"{value if isinstance(value, str) else repr(value)}\n"})
-            return
-        more = more or value.height > SHOWN_ROWS
-        head = value.head(SHOWN_ROWS)
-        emit(
-            {
-                "type": "table",
-                "columns": [{"name": n, "type": str(t)} for n, t in head.schema.items()],
-                "rows": [[_json_safe(v.to_list() if isinstance(v, pl.Series) else v) for v in r] for r in head.rows()],
-                "truncated": more,
-            }
-        )
+    def close(self) -> None:
+        if self.sandbox is not None:
+            self.sandbox.close()
+            self.sandbox = None
 
 
 def main(path: str) -> int:
@@ -242,6 +221,7 @@ def main(path: str) -> int:
         run_id,
         os.environ.get("LITEBRICKS_FILE"),
         json.loads(os.environ.get("LITEBRICKS_PARAMS") or "{}"),
+        str(Path(path).resolve().parent),
     )
     if run_id:
         task = os.environ["LITEBRICKS_TASK_KEY"]
@@ -262,13 +242,12 @@ def main(path: str) -> int:
             runner.run(cell, emit, str(no))
         except CellError as e:
             print(f"\nCell {no} failed:\n{e}", flush=True)
+            runner.close()
             return 1
+    runner.close()
     rt.close()
     return 0
 
 
 if __name__ == "__main__":
-    sys.path[0] = __import__("os").path.dirname(
-        __import__("os").path.abspath(sys.argv[1])
-    )  # import helpers next to the notebook
     sys.exit(main(sys.argv[1]))
