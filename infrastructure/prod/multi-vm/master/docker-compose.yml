@@ -1,55 +1,111 @@
-# MASTER VM: UI + API + scheduler/orchestrator, the shared Postgres metastore and the HTTPS entry point.
-# It enqueues runs; worker VMs (../worker) pull them. See docs/infrastructure/multi-vm.md.
+# MASTER VM: web app, API and scheduler, the SQL editor, open notebooks, Postgres (catalog and task queue), HTTPS.
+# It puts job tasks in the queue; worker VMs (../worker) take them. Guide: docs/infrastructure/multi-vm.md
 #
-# Requires the planned P11 code (Postgres metastore, queues, `litebricks worker`); not runnable against v0.2.0.
+#   cp .env.example .env     # fill it in
+#   docker compose up -d
+#
+# CI runs this file together with two workers. It has not run on Azure yet.
 
 name: litebricks-master
+
+x-litebricks: &litebricks
+  image: ${LB_IMAGE:?set LB_IMAGE in .env}
+  restart: always
+  init: true
+  secrets: [lb_secret_key]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging:
+    options: { max-size: "10m", max-file: "5" }
+
+x-env: &env
+  LITEBRICKS_HOME: /data
+  LITEBRICKS_VM: ${LB_VM:-master}
+  LITEBRICKS_METASTORE_URL: postgresql://litebricks:${POSTGRES_PASSWORD}@postgres:5432/litebricks?sslmode=require
+  LITEBRICKS_SECRET_KEY_FILE: /run/secrets/lb_secret_key
+  LITEBRICKS_QUEUES: ${LITEBRICKS_QUEUES:-etl,heavy}
+  LITEBRICKS_SANDBOX: docker
+  LITEBRICKS_SANDBOX_IMAGE: ${LB_IMAGE}
+  LITEBRICKS_SANDBOX_MEMORY: ${LB_PYTHON_MEM:-2g}
+  LITEBRICKS_SANDBOX_CPUS: ${LB_PYTHON_CPUS:-2}
+  LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?az://container[/prefix], the same on every VM}
+  # Azure Blob: with a managed identity on the VM, only the account name
+  AZURE_STORAGE_ACCOUNT_NAME: ${AZURE_STORAGE_ACCOUNT_NAME:-}
+  AZURE_STORAGE_ACCOUNT_KEY: ${AZURE_STORAGE_ACCOUNT_KEY:-}
+  AZURE_STORAGE_SAS_TOKEN: ${AZURE_STORAGE_SAS_TOKEN:-}
+  AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+  AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}              # only for a user-assigned managed identity
 
 services:
   postgres:
     image: postgres:16
+    # connections are encrypted with a certificate that is made at the first start
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        cd /certs
+        [ -f server.key ] || openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=litebricks \
+          -keyout server.key -out server.crt
+        chown postgres server.key && chmod 600 server.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/certs/server.crt \
+          -c ssl_key_file=/certs/server.key -c max_connections=300
     environment:
       POSTGRES_USER: litebricks
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env, see .env.example}
       POSTGRES_DB: litebricks
     volumes:
       - pg_data:/var/lib/postgresql/data
+      - pg_certs:/certs
     ports:
-      # Reachable by worker VMs over the PRIVATE network only. Never bind 0.0.0.0 on a public NIC.
-      - "${LB_PRIVATE_IP:?private NIC address of this VM}:5432:5432"
+      # Only for the worker VMs, on the PRIVATE address. Never use 0.0.0.0 here.
+      - "${LB_PRIVATE_IP:?the private address of this VM}:5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U litebricks -d litebricks"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U litebricks -d litebricks"]
+      interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
     restart: always
 
   litebricks:
-    image: ${LB_IMAGE:?set LB_IMAGE in .env}
+    <<: *litebricks
     command: ["serve", "--host", "0.0.0.0", "--port", "8000"]
     environment:
-      LITEBRICKS_HOME: /data
-      LITEBRICKS_METASTORE_URL: postgresql://litebricks:${POSTGRES_PASSWORD}@postgres:5432/litebricks
-      LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?az://container[/prefix] shared with workers}
-      # Azure Blob credentials: same variable names in every environment. Prefer a managed identity (account name only).
-      AZURE_STORAGE_ACCOUNT_NAME: ${AZURE_STORAGE_ACCOUNT_NAME:-}
-      AZURE_STORAGE_ACCOUNT_KEY: ${AZURE_STORAGE_ACCOUNT_KEY:-}
-      AZURE_STORAGE_SAS_TOKEN: ${AZURE_STORAGE_SAS_TOKEN:-}
-      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
-      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}              # only for a user-assigned managed identity
-      LITEBRICKS_EXECUTION: queue        # this VM only enqueues; it does not run job tasks itself
-      LITEBRICKS_AUTH_MODE: ${LITEBRICKS_AUTH_MODE:-token}   # keep "token" in production: email sign-in is an unverified demo mode
+      <<: *env
+      LITEBRICKS_EXECUTION: queue        # this process runs no tasks
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_SQL_DUCKDB_MEM:-2GB}      # per query in the SQL editor
+      LITEBRICKS_AUTH_MODE: ${LITEBRICKS_AUTH_MODE:-token}           # "google" for people; never "email" here
+      LITEBRICKS_ADMIN_EMAIL: ${LITEBRICKS_ADMIN_EMAIL:-}
+      LITEBRICKS_ALLOWED_EMAILS: ${LITEBRICKS_ALLOWED_EMAILS:-}
+      LITEBRICKS_ALLOWED_EMAIL_DOMAINS: ${LITEBRICKS_ALLOWED_EMAIL_DOMAINS:-}
+      LITEBRICKS_PUBLIC_URL: https://${LB_DOMAIN}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     volumes:
-      - lb_data:/data                    # secret.key, admin_token
+      - lb_data:/data                    # admin_token
     depends_on:
       postgres:
         condition: service_healthy
-    expose:
-      - "8000"
-    restart: always
-    security_opt:
-      - no-new-privileges:true
-    cap_drop: [ALL]
+
+  # Open notebooks. Each keeps its variables in memory, so this VM needs memory for LB_NOTEBOOKS of them.
+  notebooks:
+    <<: *litebricks
+    command: ["worker", "--queue", "interactive", "--concurrency", "${LB_NOTEBOOKS:-4}"]
+    cpus: ${LB_NOTEBOOK_CPUS:-2}
+    mem_limit: ${LB_NOTEBOOK_MEM:-4g}
+    memswap_limit: ${LB_NOTEBOOK_MEM:-4g}
+    environment:
+      <<: *env
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_NOTEBOOK_DUCKDB_MEM:-1GB}
+      LITEBRICKS_DUCKDB_THREADS: 2
+    volumes:
+      - notebook_data:/data
+      - /var/run/docker.sock:/var/run/docker.sock     # to start the containers for Python cells; they do not get it
+    group_add: ["${DOCKER_GID:?run stat -c %g /var/run/docker.sock}"]
+    healthcheck: { disable: true }
+    depends_on:
+      litebricks:
+        condition: service_healthy
 
   caddy:
     image: caddy:2.8-alpine
@@ -68,8 +124,14 @@ services:
       - caddy_config:/config
     restart: always
 
+secrets:
+  lb_secret_key:
+    file: ${LB_SECRET_KEY_PATH:?the file made in step 2 of the guide}
+
 volumes:
   pg_data:
+  pg_certs:
   lb_data:
+  notebook_data:
   caddy_data:
   caddy_config:

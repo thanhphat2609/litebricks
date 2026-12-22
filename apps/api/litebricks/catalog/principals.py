@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-import sqlite3
 from datetime import UTC, datetime, timedelta
 
 from ..errors import AlreadyExists, BadRequest, InvalidName, NotFound, PermissionDenied, Unauthenticated
 from .models import ACCOUNT_USERS, Principal
 from .names import norm_principal
 from .permissions import Evaluator
-from .store import utcnow
+from .store import INTEGRITY, utcnow
 
 
 class Principals:
@@ -32,7 +31,7 @@ class Principals:
                 "INSERT INTO principals(name, kind, is_admin, created_at) VALUES (?,?,?,?)",
                 (n, kind, int(is_admin), utcnow()),
             )
-        except sqlite3.IntegrityError:
+        except INTEGRITY:
             if not exist_ok:
                 raise AlreadyExists(f"Principal '{n}' already exists") from None
         return self.get_principal(n)
@@ -46,7 +45,7 @@ class Principals:
             raise NotFound(f"Principal '{m}' does not exist")
         if g == m:
             raise BadRequest("A group cannot contain itself")
-        self.store.execute("INSERT OR IGNORE INTO group_members(group_name, member) VALUES (?,?)", (g, m))
+        self.store.execute("INSERT INTO group_members(group_name, member) VALUES (?,?) ON CONFLICT DO NOTHING", (g, m))
 
     def get_principal(self, name: str) -> Principal:
         n = norm_principal(name)

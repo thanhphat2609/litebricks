@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from ..catalog.store import utcnow
 from ..notebooks.format import is_notebook, parse
 from ..notebooks.runner import engine_of
+from .logs import TaskLog
 from .memory import peak
 from .pipeline import sha as content_sha
 from .process import kill_tree, popen, task_env, worker_id
@@ -32,6 +33,7 @@ log = logging.getLogger("litebricks.worker")
 POLL_SECONDS = 0.5
 MEMORY_SECONDS = 2.0
 CHECK_SECONDS = 1.0
+REPORT_SECONDS = 300.0
 Outcome = tuple[str, int | None, str | None]  # status, exit code, message
 
 
@@ -44,7 +46,7 @@ class Worker:
         self.settings = rt.settings
         self.queues = list(queues)
         self.concurrency = concurrency
-        self.host, self.id = worker_id(name)
+        self.host, self.id = worker_id(rt.settings.vm, name)
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._lock = threading.Lock()
@@ -132,13 +134,7 @@ class Worker:
             except Exception as e:  # noqa: BLE001 - never leave a task stuck in RUNNING
                 log.exception("Task %s failed inside the worker", claim.key)
                 status, code, message = "FAILED", None, f"Internal error: {e}"
-            why = self._why.get(claim.lease)
-            if status == "STOPPED" and why == "stopping":
-                self.queue.release(claim)
-            elif status == "STOPPED":  # canceled; a lost lease makes complete() ignore the result
-                self.queue.complete(claim, "CANCELED", None, "Run canceled")
-            else:
-                self.queue.complete(claim, status, code, message)
+            self._report(claim, status, code, message)
         except Exception:  # noqa: BLE001 - the lease runs out and the task is queued again
             log.exception("Could not store the result of task %s", claim.key)
         finally:
@@ -147,18 +143,33 @@ class Worker:
                 self._why.pop(claim.lease, None)
             self.wake()
 
+    def _report(self, claim: Claim, status: str, code: int | None, message: str | None) -> None:
+        """Store the result. Try for some minutes: running a long task again because Postgres restarts is a waste."""
+        until = time.monotonic() + REPORT_SECONDS
+        while True:
+            try:
+                if status != "STOPPED":
+                    self.queue.complete(claim, status, code, message)
+                elif self._why.get(claim.lease) == "stopping":
+                    self.queue.release(claim)
+                else:  # canceled; a lost lease makes complete() ignore the result
+                    self.queue.complete(claim, "CANCELED", None, "Run canceled")
+                return
+            except Exception:  # noqa: BLE001
+                if time.monotonic() > until or self._stop.wait(2):
+                    raise
+                log.warning("Could not store the result of task %s; trying again", claim.key)
+
     def _attempt(self, claim: Claim, ev: threading.Event) -> Outcome:
-        """On blob storage the script's folder is first copied to local scratch, and the log is uploaded afterwards."""
+        """On blob storage the script's folder is first copied to local scratch."""
         st = self.settings.storage
-        run_id, path = claim.run["id"], claim.task["file_path"].replace("\\", "/").lstrip("/")
-        log_path = self.settings.runs_dir / run_id / f"{claim.key}.log"
-        log_path.parent.mkdir(parents=True, exist_ok=True)
+        path = claim.task["file_path"].replace("\\", "/").lstrip("/")
         self._note_script(claim, path)
-        scratch = self.settings.home / "scratch" / claim.lease if st.remote else None
-        try:
-            script = self.settings.workspace_dir / path
-            if scratch is not None:
-                folder = path.rpartition("/")[0]
+        with TaskLog(self.settings, claim, live=self.rt.store.shared) as log_path:
+            if not st.remote:
+                return self._spawn(claim, ev, self.settings.workspace_dir / path, log_path)
+            scratch, folder = self.settings.home / "scratch" / claim.lease, path.rpartition("/")[0]
+            try:
                 try:
                     self.rt.workspace.fs.sync_down(folder, scratch / folder)
                 except Exception as e:  # noqa: BLE001
@@ -166,13 +177,9 @@ class Worker:
                     with log_path.open("ab") as out:
                         out.write(f"{message}\n".encode())
                     return "FAILED", None, message
-                script = scratch / path
-            return self._spawn(claim, ev, script, log_path)
-        finally:
-            if scratch is not None:
+                return self._spawn(claim, ev, scratch / path, log_path)
+            finally:
                 shutil.rmtree(scratch, ignore_errors=True)
-                if log_path.is_file():
-                    st.fs("runs").write_bytes(f"{run_id}/{claim.key}.log", log_path.read_bytes())
 
     def _note_script(self, claim: Claim, path: str) -> None:
         """Remember exactly which script content this task ran (for the Admin lineage view)."""

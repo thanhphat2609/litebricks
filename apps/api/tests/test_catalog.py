@@ -9,7 +9,7 @@ from litebricks.errors import AlreadyExists, BadRequest, Conflict, InvalidName, 
 @pytest.fixture
 def cat(tmp_path):
     s = load_settings(tmp_path / "home")
-    svc = CatalogService(s, Metastore(s.metastore_path))
+    svc = CatalogService(s, Metastore(s.metastore_path, s.metastore_url))
     svc.create_user("admin", is_admin=True)
     return svc
 

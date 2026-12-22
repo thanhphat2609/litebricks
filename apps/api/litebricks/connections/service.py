@@ -8,13 +8,12 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..catalog.models import Principal
-from ..catalog.store import utcnow
+from ..catalog.store import INTEGRITY, utcnow
 from ..config import norm_ident
 from ..errors import AlreadyExists, BadRequest, Conflict, NotFound, PermissionDenied
 from .client import TYPE_INFO, ConnConfig, ConnectionHandle
@@ -30,7 +29,8 @@ _SSLMODES = {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"
 class SecretBox:
     """Fernet encryption with a key file created on first use."""
 
-    def __init__(self, key_path: Path, has_secrets):
+    def __init__(self, key_path: Path, has_secrets, shared: bool = False):
+        self.shared = shared
         self.key_path = key_path
         self._has_secrets = has_secrets
         self._f = None
@@ -45,6 +45,8 @@ class SecretBox:
                         f"Encryption key {self.key_path} is missing but encrypted secrets exist; "
                         "restore the key from backup (secrets cannot be recovered without it)"
                     )
+                if self.shared:  # a new key here would not be known to the other machines
+                    raise Conflict(f"The file with the encryption key does not exist: {self.key_path}")
                 self.key_path.write_bytes(Fernet.generate_key())
                 with suppress(OSError):
                     self.key_path.chmod(0o600)
@@ -69,8 +71,9 @@ class ConnectionService:
         self.store = rt.store
         self.catalog = rt.catalog
         self.box = SecretBox(
-            rt.settings.home / "secret.key",
+            rt.settings.secret_key_path,
             lambda: self.store.query_one("SELECT 1 FROM connections WHERE secret IS NOT NULL") is not None,
+            shared=bool(rt.settings.secret_key_file),
         )
 
     # ------------------------------------------------------------------ validation
@@ -153,14 +156,14 @@ class ConnectionService:
         )
 
     # ------------------------------------------------------------------ rows
-    def _row(self, name: str) -> sqlite3.Row:
+    def _row(self, name: str) -> Any:
         row = self.store.query_one("SELECT * FROM connections WHERE name=?", (name,))
         if row is None:
             raise NotFound(f"Connection '{name}' does not exist")
         return row
 
     @staticmethod
-    def _public(row: sqlite3.Row) -> dict:
+    def _public(row: Any) -> dict:
         return {
             "name": row["name"],
             "connection_type": row["connection_type"],
@@ -197,7 +200,7 @@ class ConnectionService:
                 " updated_at) VALUES (?,?,?,?,?,?,?,?)",
                 (n, ctype, json.dumps(opts), secret, p.name, comment, now, now),
             )
-        except sqlite3.IntegrityError:
+        except INTEGRITY:
             if if_not_exists:
                 return self._public(self._row(n))
             raise AlreadyExists(f"Connection '{n}' already exists") from None

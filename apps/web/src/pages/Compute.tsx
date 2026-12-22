@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import { api, QueueInfo, WorkerInfo } from "../api";
 import { ErrorBox, KeyValues, Spinner, useAsync } from "../components/ui";
 import Engines, { Engine } from "./compute/Engines";
-import Memory, { HeavyTask, Machine } from "./compute/Memory";
+import Machines, { Machine } from "./compute/Machines";
+import Memory, { HeavyTask } from "./compute/Memory";
 import Queues from "./compute/Queues";
 import Workers from "./compute/Workers";
 
@@ -13,7 +14,7 @@ interface ComputeInfo {
   execution: "local" | "queue";
   queues: QueueInfo[];
   workers: WorkerInfo[];
-  machine: Machine;
+  machines: Machine[];
   heaviest: HeavyTask[];
   active_runs: number;
   data_home: string | null;
@@ -39,7 +40,8 @@ export default function ComputePage() {
       {c.data && (
         <>
           <Queues queues={c.data.queues} local={c.data.execution === "local"} />
-          <Memory machine={c.data.machine} heaviest={c.data.heaviest} />
+          <Machines machines={c.data.machines} workers={c.data.workers} />
+          <Memory heaviest={c.data.heaviest} />
           <Workers workers={c.data.workers} />
           <h3>Engines</h3>
           <Engines engines={c.data.engines} />

@@ -8,13 +8,14 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from ..catalog.models import Principal
+from ..catalog.store import INTEGRITY
 from ..errors import BadRequest, Conflict, NotFound, PermissionDenied
+from . import logs
 from .checks import _KEY_RE
 from .definitions import _loads
 from .queue_schema import RUN_ACTIVE
 
 MAX_WAITING_RUNS = 200  # per job
-MAX_LOG_CHUNK = 1_000_000
 
 
 class JobRuns:
@@ -45,10 +46,8 @@ class JobRuns:
         values = {"run_date": run_date, **job["parameters"], **(parameters or {})}
         try:
             self.queue.submit(rid, job, trigger, values, scheduled_for)
-        except Exception as e:
-            if "UNIQUE" in str(e):
-                raise Conflict("This scheduled run was already created") from None
-            raise
+        except INTEGRITY:
+            raise Conflict("This scheduled run was already created") from None
         self._wake_workers()
         self.store.audit(p.name, "RUN_JOB", jid, detail={"run_id": rid, "trigger": trigger})
         return self.get_run(p, rid) if trigger == "MANUAL" else self._run(rid)
@@ -87,6 +86,7 @@ class JobRuns:
             raise NotFound(f"Run '{rid}' does not exist")
         tasks = self.store.query("SELECT * FROM task_runs WHERE run_id=?", (rid,))
         d = dict(row)
+        d.pop("rowid", None)
         definition = _loads(d.pop("definition"), {"tasks": []})
         order = {t["task_key"]: i for i, t in enumerate(definition["tasks"])}
         d["cancel_requested"] = bool(d["cancel_requested"])
@@ -174,23 +174,7 @@ class JobRuns:
         self.get_run(p, rid)
         if not _KEY_RE.match(task_key):
             raise BadRequest("Invalid task_key")
-        path = self.settings.runs_dir / rid / f"{task_key}.log"
-        if path.is_file():  # the node that ran (or is running) the task has the log locally
-            size = path.stat().st_size
-            offset = max(0, min(int(offset), size))
-            with path.open("rb") as f:
-                f.seek(offset)
-                chunk = f.read(MAX_LOG_CHUNK)
-        else:  # otherwise it was uploaded to blob when the task attempt ended
-            runs = self.settings.storage.fs("runs")
-            rel = f"{rid}/{task_key}.log"
-            if not (self.settings.storage.remote and runs.is_file(rel)):
-                return {"offset": 0, "text": "", "size": 0}
-            data = runs.read_bytes(rel)
-            size = len(data)
-            offset = max(0, min(int(offset), size))
-            chunk = data[offset : offset + MAX_LOG_CHUNK]
-        return {"offset": offset + len(chunk), "text": chunk.decode("utf-8", errors="replace"), "size": size}
+        return logs.read(self.settings, rid, task_key, offset)
 
     def run_lineage(self, p: Principal, limit: int = 50, job_id: str | None = None) -> list[dict]:
         """Recent runs with, per task: node, script version, and the tables / connections it read and wrote."""
@@ -237,8 +221,7 @@ class JobRuns:
         """What each cell of a notebook task read and wrote."""
         cells: dict[str, dict] = {}
         for r in self.store.query(
-            "SELECT cell, source, target FROM lineage WHERE run_id=? AND task_key=? AND cell IS NOT NULL"
-            " ORDER BY rowid",
+            "SELECT cell, source, target FROM lineage WHERE run_id=? AND task_key=? AND cell IS NOT NULL ORDER BY id",
             (rid, key),
         ):
             c = cells.setdefault(r["cell"], {"cell": r["cell"], "reads": [], "writes": []})

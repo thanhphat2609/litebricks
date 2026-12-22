@@ -18,13 +18,12 @@ Rules
 from __future__ import annotations
 
 import re
-import sqlite3
 import unicodedata
 
 from ..errors import BadRequest, LiteBricksError, NotFound, PermissionDenied, Unauthenticated
 from .google import GoogleSignIn
 from .models import Principal
-from .store import utcnow
+from .store import INTEGRITY, utcnow
 
 SESSION_SECONDS = 12 * 3600
 RESERVED_NAMES = {
@@ -170,7 +169,8 @@ class AccountService:
         if canon == admin_canon:
             self.rt.catalog.create_user("admin", is_admin=True, exist_ok=True)
             self.store.execute(
-                "INSERT OR IGNORE INTO user_profiles(email, principal, display_name, created_at) VALUES (?,?,?,?)",
+                "INSERT INTO user_profiles(email, principal, display_name, created_at) VALUES (?,?,?,?)"
+                " ON CONFLICT DO NOTHING",
                 (canon, "admin", "Admin", utcnow()),
             )
             self.store.audit("admin", "SIGN_IN", "admin")
@@ -201,7 +201,7 @@ class AccountService:
                     "INSERT INTO user_profiles(email, principal, display_name, created_at) VALUES (?,?,?,?)",
                     (canon, slug, display, utcnow()),
                 )
-        except sqlite3.IntegrityError:
+        except INTEGRITY:
             raise NameTaken(
                 f"The name '{display}' is already used by another account. Please choose another name."
             ) from None

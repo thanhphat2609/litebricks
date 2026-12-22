@@ -1,142 +1,27 @@
-"""SQLite-backed metastore. One connection per operation (WAL mode), explicit transactions."""
+"""The metastore: catalog, permissions, jobs and the task queue, in SQLite (one VM) or Postgres (several VMs).
+
+All other code writes one kind of SQL, with ``?`` for values, that both databases understand (``postgres.py`` translates
+the little that differs). ``tx()`` lets one writer in at a time on both, so what a transaction has read stays true until
+it ends.
+"""
 
 from __future__ import annotations
 
 import json
 import os
 import sqlite3
-import threading
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+import psycopg2
 
-DDL = """
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+from .sqlite import Sqlite
+from .store_schema import DDL, SCHEMA_VERSION
 
-CREATE TABLE IF NOT EXISTS principals (
-    name        TEXT PRIMARY KEY,
-    kind        TEXT NOT NULL CHECK (kind IN ('USER','GROUP')),
-    is_admin    INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS group_members (
-    group_name  TEXT NOT NULL REFERENCES principals(name) ON DELETE CASCADE,
-    member      TEXT NOT NULL REFERENCES principals(name) ON DELETE CASCADE,
-    PRIMARY KEY (group_name, member)
-);
-
-CREATE TABLE IF NOT EXISTS catalogs (
-    name        TEXT PRIMARY KEY,
-    owner       TEXT NOT NULL,
-    comment     TEXT,
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS schemas (
-    catalog     TEXT NOT NULL REFERENCES catalogs(name) ON DELETE CASCADE,
-    name        TEXT NOT NULL,
-    owner       TEXT NOT NULL,
-    comment     TEXT,
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL,
-    PRIMARY KEY (catalog, name)
-);
-CREATE TABLE IF NOT EXISTS tables (
-    catalog         TEXT NOT NULL,
-    schema_name     TEXT NOT NULL,
-    name            TEXT NOT NULL,
-    table_type      TEXT NOT NULL CHECK (table_type IN ('MANAGED','EXTERNAL','VIEW')),
-    data_format     TEXT NOT NULL DEFAULT 'DELTA',
-    storage_location TEXT,
-    view_definition TEXT,
-    owner           TEXT NOT NULL,
-    comment         TEXT,
-    created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL,
-    PRIMARY KEY (catalog, schema_name, name),
-    FOREIGN KEY (catalog, schema_name) REFERENCES schemas(catalog, name) ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS volumes (
-    catalog         TEXT NOT NULL,
-    schema_name     TEXT NOT NULL,
-    name            TEXT NOT NULL,
-    volume_type     TEXT NOT NULL CHECK (volume_type IN ('MANAGED','EXTERNAL')),
-    storage_location TEXT NOT NULL,
-    owner           TEXT NOT NULL,
-    comment         TEXT,
-    created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL,
-    PRIMARY KEY (catalog, schema_name, name),
-    FOREIGN KEY (catalog, schema_name) REFERENCES schemas(catalog, name) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS connections (
-    name            TEXT PRIMARY KEY,
-    connection_type TEXT NOT NULL CHECK (connection_type IN ('mysql','sqlserver','postgres','sqlite')),
-    options         TEXT NOT NULL DEFAULT '{}',
-    secret          TEXT,
-    owner           TEXT NOT NULL,
-    comment         TEXT,
-    created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS grants (
-    securable_type  TEXT NOT NULL,
-    securable_name  TEXT NOT NULL,
-    principal       TEXT NOT NULL,
-    privilege       TEXT NOT NULL,
-    granted_by      TEXT NOT NULL,
-    granted_at      TEXT NOT NULL,
-    PRIMARY KEY (securable_type, securable_name, principal, privilege)
-);
-CREATE INDEX IF NOT EXISTS idx_grants_principal ON grants(principal);
-
-CREATE TABLE IF NOT EXISTS lineage (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    source      TEXT NOT NULL,
-    target      TEXT NOT NULL,
-    entity_type TEXT NOT NULL,
-    entity_id   TEXT,
-    created_at  TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_lineage_target ON lineage(target);
-CREATE INDEX IF NOT EXISTS idx_lineage_source ON lineage(source);
-
-CREATE TABLE IF NOT EXISTS audit_log (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts          TEXT NOT NULL,
-    principal   TEXT NOT NULL,
-    action      TEXT NOT NULL,
-    securable   TEXT,
-    status      TEXT NOT NULL,
-    detail      TEXT
-);
-
-CREATE TABLE IF NOT EXISTS query_history (
-    id          TEXT PRIMARY KEY,
-    principal   TEXT NOT NULL,
-    statement   TEXT NOT NULL,
-    status      TEXT NOT NULL,
-    error       TEXT,
-    row_count   INTEGER,
-    duration_ms INTEGER,
-    started_at  TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_qh_started ON query_history(started_at DESC);
-
-CREATE TABLE IF NOT EXISTS tokens (
-    token_hash  TEXT PRIMARY KEY,
-    principal   TEXT NOT NULL REFERENCES principals(name) ON DELETE CASCADE,
-    comment     TEXT,
-    created_at  TEXT NOT NULL,
-    expires_at  TEXT
-);
-"""
+INTEGRITY = (sqlite3.IntegrityError, psycopg2.IntegrityError)  # a row that is there already, or is referred to
 
 
 def utcnow() -> str:
@@ -144,91 +29,57 @@ def utcnow() -> str:
 
 
 class Metastore:
-    def __init__(self, path: Path):
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._init_lock = threading.Lock()
-        with self._init_lock:
-            conn = self._connect()
-            try:
-                conn.execute("PRAGMA journal_mode=WAL")
-                conn.executescript(DDL)
-                have = {r["name"] for r in conn.execute("PRAGMA table_info(lineage)")}
-                for col in (
-                    "run_id",
-                    "task_key",
-                    "path",
-                    "cell",
-                ):  # which job run, task, file and notebook cell wrote it
-                    if col not in have:
-                        conn.execute(f"ALTER TABLE lineage ADD COLUMN {col} TEXT")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_lineage_run ON lineage(run_id)")
-                conn.execute(
-                    "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
-                    (str(SCHEMA_VERSION),),
-                )
-                conn.commit()
-            finally:
-                conn.close()
+    def __init__(self, path: Path, url: str = ""):
+        if url:
+            from .postgres import Postgres
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=30, isolation_level=None)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("PRAGMA busy_timeout=30000")
-        return conn
-
-    def ensure_columns(self, table: str, columns: dict[str, str]) -> None:
-        """Add columns that an older database file does not have yet (``CREATE TABLE IF NOT EXISTS`` never alters)."""
-        conn = self._connect()
-        try:
-            have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
-            for col, decl in columns.items():
-                if col not in have:
-                    try:
-                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
-                    except sqlite3.OperationalError as e:
-                        if "duplicate column" not in str(e):  # the server and a worker may start at the same moment
-                            raise
-        finally:
-            conn.close()
+            self.db = Postgres(url)
+        else:
+            self.db = Sqlite(Path(path))
+        self.shared = bool(url)  # processes on other machines may use it too
+        self.register_ddl(DDL)
+        self.ensure_columns("lineage", dict.fromkeys(("run_id", "task_key", "path", "cell"), "TEXT"))
+        self.register_ddl("CREATE INDEX IF NOT EXISTS idx_lineage_run ON lineage(run_id);")
+        if self.query_one("SELECT 1 FROM meta WHERE key='schema_version'") is None:
+            self.execute(
+                "INSERT INTO meta(key, value) VALUES ('schema_version', ?) ON CONFLICT DO NOTHING",
+                (str(SCHEMA_VERSION),),
+            )
 
     def register_ddl(self, ddl: str) -> None:
         """Let other subsystems (jobs) add their tables to the same database."""
-        conn = self._connect()
-        try:
-            conn.executescript(ddl)
-        finally:
-            conn.close()
+        self.db.create(ddl)
+
+    def ensure_columns(self, table: str, columns: dict[str, str]) -> None:
+        """Add columns that an older database does not have yet (``CREATE TABLE IF NOT EXISTS`` never alters)."""
+        self.db.add_columns(table, columns)
+
+    def now(self) -> float:
+        """Seconds since 1970 by the clock of the database, so that machines whose clocks differ agree on it."""
+        return self.db.now()
+
+    def settling(self, seconds: float) -> bool:
+        """The database was down until a moment ago. Workers could not report, so silence does not mean dead."""
+        return self.now() - self.db.up_since() < seconds
 
     @contextmanager
-    def tx(self) -> Iterator[sqlite3.Connection]:
-        conn = self._connect()
-        try:
-            conn.execute("BEGIN IMMEDIATE")
+    def tx(self) -> Iterator[Any]:
+        with self.db.tx() as conn:
             yield conn
-            conn.execute("COMMIT")
-        except BaseException:
-            with suppress(sqlite3.Error):
-                conn.execute("ROLLBACK")
-            raise
-        finally:
-            conn.close()
 
-    def query(self, sql: str, params: Iterable[Any] = ()) -> list[sqlite3.Row]:
-        conn = self._connect()
-        try:
-            return conn.execute(sql, tuple(params)).fetchall()
-        finally:
-            conn.close()
+    def query(self, sql: str, params: Iterable[Any] = ()) -> list[Any]:
+        return self.db.query(sql, tuple(params))
 
-    def query_one(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Row | None:
+    def query_one(self, sql: str, params: Iterable[Any] = ()) -> Any | None:
         rows = self.query(sql, params)
         return rows[0] if rows else None
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
         with self.tx() as conn:
             return conn.execute(sql, tuple(params)).rowcount
+
+    def close(self) -> None:
+        self.db.close()
 
     # ---- cross-cutting helpers -------------------------------------------------
     def audit(

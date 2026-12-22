@@ -6,7 +6,7 @@ import sqlite3
 import polars as pl
 import pytest
 import yaml
-from conftest import make_user
+from conftest import POSTGRES, make_user
 
 from litebricks.errors import BadRequest, Conflict, PermissionDenied
 from litebricks.jobs.pipeline import dump_pipeline, parse_pipeline
@@ -238,6 +238,7 @@ def test_run_lineage_is_admin_only(rt, admin):
         rt.jobs.run_lineage(u)
 
 
+@pytest.mark.skipif(POSTGRES is not None, reason="files of SQLite")
 def test_old_database_files_are_migrated(tmp_path):
     """A metastore created before these columns existed must open and work (ALTER TABLE migration)."""
     from litebricks.runtime import Runtime

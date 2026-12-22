@@ -16,7 +16,7 @@ import math
 import os
 import sys
 
-from gen_queues import GIB, _docker_resources, _os_memory  # same directory
+from machine import GIB, docker_resources, os_memory  # same directory
 
 
 def parse_slice(text: str) -> tuple[float, float]:
@@ -44,8 +44,8 @@ def main() -> int:
     ap.add_argument("--cpus", type=float, help="override detected CPU count")
     a = ap.parse_args()
 
-    det = None if (a.mem_gb and a.cpus) else _docker_resources()
-    mem = int(a.mem_gb * GIB) if a.mem_gb else (det[0] if det else _os_memory())
+    det = None if (a.mem_gb and a.cpus) else docker_resources()
+    mem = int(a.mem_gb * GIB) if a.mem_gb else (det[0] if det else os_memory())
     cpus = a.cpus or (det[1] if det else os.cpu_count() or 1)
     src = "overrides" if a.mem_gb and a.cpus else ("docker info" if det else "operating system")
     usable_c, usable_g = cpus * (1 - a.reserve), mem / GIB * (1 - a.reserve)

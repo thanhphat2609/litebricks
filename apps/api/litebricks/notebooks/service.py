@@ -1,15 +1,13 @@
 """Open notebooks. Each has its own Python process (a *session*) that keeps the variables between cells.
 
-Everything goes through three rows of state in SQLite, like job tasks: the API adds cells to ``nb_cells``, the session's
-process runs them one by one and stores the output, and a worker of the queue ``interactive`` starts and stops those
-processes (``host.py``).
+The state is in the metastore, as with job tasks: the API adds cells to ``nb_cells``, the session's process runs them
+one by one and stores the output, and a worker of the queue ``interactive`` starts and stops those processes
+(``host.py``).
 """
 
 from __future__ import annotations
 
 import json
-import sqlite3
-import time
 import uuid
 from typing import TYPE_CHECKING
 
@@ -29,7 +27,7 @@ DDL = """
 CREATE TABLE IF NOT EXISTS nb_sessions (
     id           TEXT PRIMARY KEY,
     path         TEXT NOT NULL,
-    user         TEXT NOT NULL,
+    "user"       TEXT NOT NULL,
     status       TEXT NOT NULL,             -- QUEUED (no free slot yet), RUNNING, CLOSED
     message      TEXT,
     worker       TEXT,
@@ -39,7 +37,7 @@ CREATE TABLE IF NOT EXISTS nb_sessions (
     heartbeat_at REAL,
     used_at      REAL NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_nb_open ON nb_sessions(path, user) WHERE status IN ('QUEUED','RUNNING');
+CREATE UNIQUE INDEX IF NOT EXISTS idx_nb_open ON nb_sessions(path, "user") WHERE status IN ('QUEUED','RUNNING');
 CREATE TABLE IF NOT EXISTS nb_cells (
     seq        INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES nb_sessions(id) ON DELETE CASCADE,
@@ -90,16 +88,17 @@ class NotebookService:
         batch = uuid.uuid4().hex
         with self.store.tx() as c:
             row = c.execute(
-                "SELECT id FROM nb_sessions WHERE path=? AND user=? AND status IN ('QUEUED','RUNNING')", (path, p.name)
+                "SELECT id FROM nb_sessions WHERE path=? AND \"user\"=? AND status IN ('QUEUED','RUNNING')",
+                (path, p.name),
             ).fetchone()
             sid = row["id"] if row else uuid.uuid4().hex[:16]
             if not row:
                 c.execute(
-                    "DELETE FROM nb_sessions WHERE path=? AND user=?", (path, p.name)
+                    'DELETE FROM nb_sessions WHERE path=? AND "user"=?', (path, p.name)
                 )  # results of the last session
                 c.execute(
-                    "INSERT INTO nb_sessions(id, path, user, status, created_at, used_at) VALUES (?,?,?,'QUEUED',?,?)",
-                    (sid, path, p.name, utcnow(), time.time()),
+                    'INSERT INTO nb_sessions(id, path, "user", status, created_at, used_at) VALUES (?,?,?,?,?,?)',
+                    (sid, path, p.name, "QUEUED", utcnow(), self.store.now()),
                 )
             for cell_id, cell in todo:
                 if c.execute(
@@ -115,14 +114,13 @@ class NotebookService:
         self.rt.jobs.ensure_workers()
         return self.state(p, path)
 
-    @staticmethod
-    def _bump(c: sqlite3.Connection, sid: str) -> int:
-        c.execute("UPDATE nb_sessions SET rev=rev+1, used_at=? WHERE id=?", (time.time(), sid))
+    def _bump(self, c, sid: str) -> int:
+        c.execute("UPDATE nb_sessions SET rev=rev+1, used_at=? WHERE id=?", (self.store.now(), sid))
         return c.execute("SELECT rev FROM nb_sessions WHERE id=?", (sid,)).fetchone()["rev"]
 
-    def _session(self, p: Principal, path: str) -> sqlite3.Row | None:
+    def _session(self, p: Principal, path: str) -> dict | None:
         return self.store.query_one(
-            "SELECT * FROM nb_sessions WHERE path=? AND user=? ORDER BY used_at DESC LIMIT 1",
+            'SELECT * FROM nb_sessions WHERE path=? AND "user"=? ORDER BY used_at DESC LIMIT 1',
             (self._path(path), p.name),
         )
 
@@ -195,19 +193,21 @@ class NotebookService:
                 return None
             c.execute(
                 "UPDATE nb_sessions SET status='RUNNING', worker=?, heartbeat_at=? WHERE id=?",
-                (worker, time.time(), s["id"]),
+                (worker, self.store.now(), s["id"]),
             )
             self._bump(c, s["id"])
         return dict(s)
 
     def heartbeat(self, ids: list[str]) -> None:
         marks = ",".join("?" * len(ids))
-        self.store.execute(f"UPDATE nb_sessions SET heartbeat_at=? WHERE id IN ({marks})", (time.time(), *ids))
+        self.store.execute(f"UPDATE nb_sessions SET heartbeat_at=? WHERE id IN ({marks})", (self.store.now(), *ids))
 
     def maintain(self, lease_seconds: float) -> None:
         """Close sessions whose worker is gone."""
+        if self.store.settling(lease_seconds):
+            return
         for r in self.store.query(
-            "SELECT id FROM nb_sessions WHERE status='RUNNING' AND heartbeat_at<?", (time.time() - lease_seconds,)
+            "SELECT id FROM nb_sessions WHERE status='RUNNING' AND heartbeat_at<?", (self.store.now() - lease_seconds,)
         ):
             self.end(r["id"], "The worker of this notebook stopped. Run the cells again.")
 

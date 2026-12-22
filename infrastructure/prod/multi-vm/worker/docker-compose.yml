@@ -1,76 +1,81 @@
-# WORKER VM: several queue workers on ONE machine, each with its own CPU/RAM slice and its own concurrency.
-# Workers dial out to the master's Postgres + the shared object storage; no ports are published.
+# WORKER VM: runs job tasks. One container per queue, each with its own share of the CPUs and the memory.
+# It asks the master's Postgres for tasks and reads and writes Azure Blob. It opens no port.
+# Guide: docs/infrastructure/multi-vm.md
 #
-#   cp .env.example .env            # fill in LB_IMAGE, metastore URL, storage URI, secret key path, sizes
+#   cp .env.example .env     # fill it in; the password, storage and key are the same as on the master
 #   docker compose up -d
-#   docker compose ps
 #
-# Add a queue: copy a `worker-*` block, change the service name, LITEBRICKS_QUEUE and the command's --queue/--concurrency.
-# Auto-size the slices from this VM's real CPU/RAM instead of editing numbers by hand:
+# More power: the same on another VM, with another LB_VM. Another queue: copy a worker-* block and its volume, and add
+# the name to LITEBRICKS_QUEUES on every VM. Shares that fit this VM:
 #   python3 ../../../scripts/gen_queues.py --target worker-vm --queues etl:1,heavy:2
-#   docker compose -f docker-compose.workers.generated.yml up -d
 #
-# Requires the planned Postgres metastore (`litebricks worker` exists, but only for one VM); not runnable yet. See infrastructure/docs/multi-vm-setup.md.
+# CI runs this file twice next to a master. It has not run on Azure yet.
 
 name: litebricks-worker
 
-x-worker-env: &worker-env
-  LITEBRICKS_HOME: /scratch
-  LITEBRICKS_METASTORE_URL: ${LITEBRICKS_METASTORE_URL:?set in .env (use the limited lb_worker role)}
-  LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?set in .env}   # az://<container>[/<prefix>]
-  # Azure Blob credentials: same variable names in every environment. Prefer a managed identity (account name only).
+x-env: &env
+  LITEBRICKS_HOME: /data
+  LITEBRICKS_VM: ${LB_VM:?a name for this VM, for example worker-1}
+  LITEBRICKS_METASTORE_URL: postgresql://litebricks:${POSTGRES_PASSWORD:?as on the master}@${LB_MASTER_IP:?private address of the master}:5432/litebricks?sslmode=require
+  LITEBRICKS_SECRET_KEY_FILE: /run/secrets/lb_secret_key
+  LITEBRICKS_QUEUES: ${LITEBRICKS_QUEUES:-etl,heavy}
+  LITEBRICKS_SANDBOX: docker
+  LITEBRICKS_SANDBOX_IMAGE: ${LB_IMAGE}
+  LITEBRICKS_SANDBOX_MEMORY: ${LB_PYTHON_MEM:-2g}
+  LITEBRICKS_SANDBOX_CPUS: ${LB_PYTHON_CPUS:-2}
+  LITEBRICKS_STORAGE_URI: ${LITEBRICKS_STORAGE_URI:?as on the master}
   AZURE_STORAGE_ACCOUNT_NAME: ${AZURE_STORAGE_ACCOUNT_NAME:-}
   AZURE_STORAGE_ACCOUNT_KEY: ${AZURE_STORAGE_ACCOUNT_KEY:-}
   AZURE_STORAGE_SAS_TOKEN: ${AZURE_STORAGE_SAS_TOKEN:-}
   AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
-  AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}              # only for a user-assigned managed identity
-  LITEBRICKS_SECRET_KEY_FILE: /run/secrets/lb_secret_key
-  LITEBRICKS_MASTER: ${LB_MASTER_HOST:?set in .env}
+  AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}
 
 x-worker: &worker
-  image: ${LB_IMAGE:?set LB_IMAGE in .env}
-  restart: unless-stopped
+  image: ${LB_IMAGE:?the same as on the master}
+  restart: always
+  init: true
+  stop_grace_period: 20s      # a stopping worker puts its running tasks back in the queue
+  healthcheck: { disable: true }
   secrets: [lb_secret_key]
-  security_opt:
-    - no-new-privileges:true
+  security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
+  group_add: ["${DOCKER_GID:?run stat -c %g /var/run/docker.sock}"]
   logging:
-    driver: json-file
     options: { max-size: "10m", max-file: "5" }
 
 services:
   worker-etl:
     <<: *worker
-    command: ["worker", "--queue", "etl", "--concurrency", "${LB_ETL_CONCURRENCY:-3}"]
-    cpus: ${LB_ETL_CPUS:-3}
-    mem_limit: ${LB_ETL_MEM:-5g}
-    memswap_limit: ${LB_ETL_MEM:-5g}        # no swap: a runaway job is OOM-killed, not the VM
+    command: ["worker", "--queue", "etl", "--concurrency", "${LB_ETL_CONCURRENCY:-2}"]
+    cpus: ${LB_ETL_CPUS:-2}
+    mem_limit: ${LB_ETL_MEM:-4g}
+    memswap_limit: ${LB_ETL_MEM:-4g}        # no swap: a task that needs too much is stopped, not the VM
     environment:
-      <<: *worker-env
-      LITEBRICKS_QUEUE: etl
-      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_ETL_DUCKDB_MEM:-1100MB}   # per task process
+      <<: *env
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_ETL_DUCKDB_MEM:-1GB}
       LITEBRICKS_DUCKDB_THREADS: 1
     volumes:
-      - scratch-etl:/scratch
+      - etl_data:/data                      # temporary files only
+      - /var/run/docker.sock:/var/run/docker.sock
 
   worker-heavy:
     <<: *worker
     command: ["worker", "--queue", "heavy", "--concurrency", "${LB_HEAVY_CONCURRENCY:-1}"]
     cpus: ${LB_HEAVY_CPUS:-4}
-    mem_limit: ${LB_HEAVY_MEM:-8g}
-    memswap_limit: ${LB_HEAVY_MEM:-8g}
+    mem_limit: ${LB_HEAVY_MEM:-7g}
+    memswap_limit: ${LB_HEAVY_MEM:-7g}
     environment:
-      <<: *worker-env
-      LITEBRICKS_QUEUE: heavy
-      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_HEAVY_DUCKDB_MEM:-5GB}
+      <<: *env
+      LITEBRICKS_DUCKDB_MEMORY_LIMIT: ${LB_HEAVY_DUCKDB_MEM:-4GB}
       LITEBRICKS_DUCKDB_THREADS: 4
     volumes:
-      - scratch-heavy:/scratch
+      - heavy_data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
 
 secrets:
   lb_secret_key:
-    file: ${LB_SECRET_KEY_PATH:?path to a copy of the master's secret.key}
+    file: ${LB_SECRET_KEY_PATH:?a copy of the file on the master}
 
 volumes:
-  scratch-etl:
-  scratch-heavy:
+  etl_data:
+  heavy_data:

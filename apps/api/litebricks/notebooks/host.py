@@ -38,7 +38,7 @@ class NotebookHost:
         self.rt = rt
         self.service = rt.notebooks
         self.slots = slots
-        self.host, self.id = worker_id(name, "-notebooks")
+        self.host, self.id = worker_id(rt.settings.vm, name, "-notebooks")
         self.kernels: dict[str, _Kernel] = {}
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="lb-notebooks", daemon=True)
@@ -93,7 +93,7 @@ class NotebookHost:
             self.service.end(s["id"], f"Could not start the notebook: {e}")
 
     def _watch(self) -> None:
-        idle = time.time() - self.rt.settings.notebook_idle_minutes * 60
+        idle = self.service.store.now() - self.rt.settings.notebook_idle_minutes * 60
         for sid, k in list(self.kernels.items()):
             s = self.service.store.query_one(
                 "SELECT s.status, s.interrupt, s.used_at,"

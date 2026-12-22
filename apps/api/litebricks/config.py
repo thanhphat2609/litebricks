@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import socket
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -12,6 +13,9 @@ from .errors import InvalidName
 
 ENV_HOME = "LITEBRICKS_HOME"
 ENV_STORAGE_URI = "LITEBRICKS_STORAGE_URI"
+ENV_METASTORE_URL = "LITEBRICKS_METASTORE_URL"
+ENV_SECRET_KEY_FILE = "LITEBRICKS_SECRET_KEY_FILE"
+ENV_VM = "LITEBRICKS_VM"
 ENV_AUTH_MODE = "LITEBRICKS_AUTH_MODE"
 ENV_ADMIN_EMAIL = "LITEBRICKS_ADMIN_EMAIL"
 ENV_EMAIL_DOMAINS = "LITEBRICKS_ALLOWED_EMAIL_DOMAINS"
@@ -76,6 +80,9 @@ class Settings:
     storage_uri: str | None = (
         None  # az://container[/prefix] for Delta table data; None = local disk under <home>/catalogs
     )
+    metastore_url: str = field(default="", repr=False)  # postgresql://... for several VMs; empty = SQLite under <home>
+    secret_key_file: str = ""  # the key for saved passwords, the same on every VM; empty = <home>/secret.key
+    vm: str = field(default_factory=socket.gethostname)  # shown on the Compute page
     auth_mode: str = "token"  # "token", "google", or "email" (demo, NOT verified; see catalog/accounts.py)
     admin_email: str = "admin@gmail.com"
     allowed_email_domains: tuple = ("gmail.com",)
@@ -97,6 +104,10 @@ class Settings:
     @property
     def metastore_path(self) -> Path:
         return self.home / "metastore.db"
+
+    @property
+    def secret_key_path(self) -> Path:
+        return Path(self.secret_key_file) if self.secret_key_file else self.home / "secret.key"
 
     @property
     def catalogs_dir(self) -> Path:
@@ -167,6 +178,16 @@ def _engine_settings(overrides: dict) -> None:
         raise ValueError(f"{ENV_DUCKDB_MEMORY} must look like 2GB or 800MB, got '{overrides['duckdb_memory_limit']}'")
 
 
+def _shared_settings(overrides: dict) -> None:
+    """What the machines of one installation share."""
+    for key, name in (("metastore_url", ENV_METASTORE_URL), ("secret_key_file", ENV_SECRET_KEY_FILE), ("vm", ENV_VM)):
+        if value := (os.environ.get(name) or "").strip():
+            overrides.setdefault(key, value)
+    url = overrides.get("metastore_url", "")
+    if url and not url.startswith(("postgresql://", "postgres://")):
+        raise ValueError(f"{ENV_METASTORE_URL} must start with postgresql://")
+
+
 def _list(name: str) -> tuple:
     return tuple(x.strip().lower() for x in (os.environ.get(name) or "").split(",") if x.strip())
 
@@ -208,6 +229,7 @@ def load_settings(home: str | os.PathLike | None = None, create: bool = True, **
     overrides.setdefault("storage_uri", os.environ.get(ENV_STORAGE_URI) or None)
     _sign_in_settings(overrides)
     _engine_settings(overrides)
+    _shared_settings(overrides)
     s = Settings(home=root, **overrides)
     if create:
         s.ensure_dirs()

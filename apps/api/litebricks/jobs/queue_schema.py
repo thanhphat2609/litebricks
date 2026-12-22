@@ -36,6 +36,7 @@ TASK_COLUMNS = {
     "sql_memory": "INTEGER",  # most bytes used by the process with DuckDB
     "python_memory": "INTEGER",  # and by the one with Polars
 }
+WORKER_COLUMNS = {"cpus": "INTEGER", "memory_total": "INTEGER", "memory_available": "INTEGER"}
 RUN_COLUMNS = {
     "definition": "TEXT",
     "cancel_requested": "INTEGER NOT NULL DEFAULT 0",
