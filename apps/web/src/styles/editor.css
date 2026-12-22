@@ -1,0 +1,56 @@
+/* The SQL editor and the file editor. */
+.sql-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.sql-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.sql-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.editor-box {
+  height: 42%;
+  min-height: 160px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.result-box {
+  flex: 1;
+  overflow: auto;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.result-bar {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.editor-pane {
+  display: flex;
+  flex-direction: column;
+}
+.editor-fill {
+  flex: 1;
+  min-height: 0;
+}

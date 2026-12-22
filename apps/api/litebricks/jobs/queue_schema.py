@@ -1,0 +1,55 @@
+"""The tables, states and claims of the task queue."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+RUN_ACTIVE = ("PENDING", "RUNNING")
+TASK_ACTIVE = ("PENDING", "QUEUED", "RUNNING")
+DDL = """
+CREATE TABLE IF NOT EXISTS workers (
+    id           TEXT PRIMARY KEY,
+    host         TEXT NOT NULL,
+    queues       TEXT NOT NULL,
+    concurrency  INTEGER NOT NULL,
+    started_at   TEXT NOT NULL,
+    heartbeat_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS data_checks (
+    run_id     TEXT NOT NULL REFERENCES job_runs(id) ON DELETE CASCADE,
+    task_key   TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    bad_rows   INTEGER NOT NULL,
+    checked_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, task_key, name)
+);
+"""
+TASK_COLUMNS = {
+    "queue": "TEXT",
+    "queued_at": "REAL",
+    "available_at": "REAL",
+    "lease": "TEXT",
+    "heartbeat_at": "REAL",
+    "lost_workers": "INTEGER NOT NULL DEFAULT 0",
+    "engines": "TEXT",
+}
+RUN_COLUMNS = {
+    "definition": "TEXT",
+    "cancel_requested": "INTEGER NOT NULL DEFAULT 0",
+    "repairs": "INTEGER NOT NULL DEFAULT 0",
+}
+
+
+@dataclass(frozen=True)
+class Claim:
+    """One task attempt that a worker may run while it holds the lease."""
+
+    lease: str
+    run: dict  # id, job_id, run_as, parameters
+    task: dict  # the task definition as it was when the run was submitted
+    attempt: int
+    timeout: int | None
+
+    @property
+    def key(self) -> str:
+        return self.task["task_key"]

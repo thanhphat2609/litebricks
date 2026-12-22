@@ -5,7 +5,27 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
+  structure:
+    # Short lines, small files, links in the docs, consistent formatting (scripts/check_structure.py, ruff, prettier).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_structure.py
+      - name: ruff (lint + format)
+        run: pipx install ruff==0.17.6 && make lint-api
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: prettier
+        working-directory: apps/web
+        run: npm ci && npm run lint
+
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -14,10 +34,11 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -e ".[dev]"
-      - name: Lint
-        run: ruff check .
-      - run: python -m pytest -o addopts="" -q -n auto
+          cache-dependency-path: apps/api/pyproject.toml
+      - run: pip install -e "apps/api[dev]"
+      - name: Tests
+        working-directory: apps/api
+        run: python -m pytest -o addopts="" -q -n auto
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -27,25 +48,26 @@ jobs:
           azurite-blob --silent --skipApiVersionCheck --location "$RUNNER_TEMP/azurite" &
           for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:10000/devstoreaccount1 && break; sleep 1; done
       - name: Whole backend suite again with Delta tables on Azure Blob
+        working-directory: apps/api
         run: LITEBRICKS_TEST_AZURE=all python -m pytest -o addopts="" -q -n auto
 
   frontend:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend
+        working-directory: apps/web
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
       - run: npm run build
 
   browser:
-    # A real browser against a real server with an empty data folder (frontend/e2e).
+    # A real browser against a real server with an empty data folder (apps/web/e2e).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,13 +75,14 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+          cache-dependency-path: apps/api/pyproject.toml
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: pip install -e .
-      - working-directory: frontend
+          cache-dependency-path: apps/web/package-lock.json
+      - run: pip install -e apps/api
+      - working-directory: apps/web
         run: |
           npm ci
           npm run build
@@ -69,7 +92,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-test-results
-          path: frontend/test-results
+          path: apps/web/test-results
 
   docker:
     # Starts the non-prod stack and the three example databases, then runs the demo happy path against them (end-to-end test).

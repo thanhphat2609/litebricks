@@ -1,0 +1,76 @@
+/* The "..." menu, Home, and other small parts. */
+.menu {
+  position: relative;
+}
+.menu-btn {
+  padding: 5px 8px;
+  height: 100%;
+  min-height: 32px;
+}
+.menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 170px;
+  z-index: 20;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px var(--shadow);
+}
+.menu-list button {
+  width: 100%;
+  border: 0;
+  padding: 8px 10px;
+}
+.starts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+  margin: 14px 0 8px;
+}
+.start {
+  gap: 14px;
+  padding: 16px;
+  border-color: var(--line);
+  border-radius: 6px;
+  text-align: left;
+}
+.start .icon {
+  color: var(--accent);
+}
+.start span {
+  display: flex;
+  flex-direction: column;
+}
+.start .muted {
+  font-size: 12.5px;
+}
+.home-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 0 26px;
+}
+.dag-node .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+.open-file {
+  font-size: 13px;
+  font-weight: normal;
+  margin-left: 10px;
+}
+.steps {
+  padding-left: 20px;
+}
+.steps li {
+  margin: 8px 0;
+}
+.topbar {
+  display: none;
+}

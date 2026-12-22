@@ -5,9 +5,10 @@
   python infrastructure/scripts/worker_capacity.py --etl 1:2 --heavy 4:8 --workers etl=3,heavy=1
 
 Slices are CPUS:GIB per worker (the LB_*_CPUS / LB_*_MEM values in non-prod/.env). The machine's CPU/RAM come from
-`docker info` (what Docker Desktop grants), falling back to the OS. Part of the machine is reserved for the OS, the API/UI
-container and Docker itself.
+`docker info` (what Docker Desktop grants), falling back to the OS. Part of the machine is reserved for the OS, the
+API/UI container and Docker itself.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -15,7 +16,7 @@ import math
 import os
 import sys
 
-from gen_queues import GIB, _docker_resources, _os_memory   # same directory
+from gen_queues import GIB, _docker_resources, _os_memory  # same directory
 
 
 def parse_slice(text: str) -> tuple[float, float]:
@@ -50,8 +51,10 @@ def main() -> int:
     usable_c, usable_g = cpus * (1 - a.reserve), mem / GIB * (1 - a.reserve)
     slices = {"etl": parse_slice(a.etl), "heavy": parse_slice(a.heavy), "interactive": parse_slice(a.interactive)}
 
-    print(f"Machine ({src}): {cpus} CPU, {mem / GIB:.1f} GiB RAM; usable for workers after {a.reserve:.0%} reserve: "
-          f"{usable_c:.1f} CPU, {usable_g:.1f} GiB\n")
+    print(
+        f"Machine ({src}): {cpus} CPU, {mem / GIB:.1f} GiB RAM; usable for workers after {a.reserve:.0%} reserve: "
+        f"{usable_c:.1f} CPU, {usable_g:.1f} GiB\n"
+    )
     print(f"{'queue':<13}{'slice per worker':>20}{'max workers alone':>20}")
     for name, (c, g) in slices.items():
         n = min(math.floor(usable_c / c), math.floor(usable_g / g))
@@ -69,11 +72,16 @@ def main() -> int:
         ok = need_c <= usable_c and need_g <= usable_g
         print(f"\nPlan {plan}: needs {need_c:g} CPU / {need_g:g} GiB -> {'FITS' if ok else 'DOES NOT FIT'}")
         if not ok:
-            print("Lower the worker counts or the slices (LB_*_CPUS / LB_*_MEM), or give Docker Desktop more resources.")
+            print(
+                "Lower the worker counts or the slices (LB_*_CPUS / LB_*_MEM), or give Docker Desktop more resources."
+            )
         conc = {"etl": a.etl_concurrency, "heavy": a.heavy_concurrency, "interactive": a.notebooks}
         total = {k: n * conc[k] for k, n in plan.items()}
-        print("Tasks that can run in parallel: " + ", ".join(f"{k} {n}x{conc[k]}={total[k]}" for k, n in plan.items())
-              + f"  (total {sum(total.values())})")
+        print(
+            "Tasks that can run in parallel: "
+            + ", ".join(f"{k} {n}x{conc[k]}={total[k]}" for k, n in plan.items())
+            + f"  (total {sum(total.values())})"
+        )
         return 0 if ok else 1
     return 0
 
