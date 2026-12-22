@@ -365,6 +365,8 @@ Nothing deploys until the variable `PROD_DEPLOY_ENABLED` is `true`. No registry 
 | `PROD_SSH_PORT` | variable | only if SSH is not on 22 |
 | `PROD_DEPLOY_ENABLED` | variable | the on/off switch |
 
+`infrastructure/prod/scripts/github-placeholders.sh` creates all of these with placeholder values and deploys switched off.
+
 To build in LiteBricks: a **single-VM** production compose file (only the multi-VM files exist), reading the secret key from the environment
 (today it is a file, `<home>/secret.key`), and a backup of the data volume before each release, because the SQLite metastore lives there.
 A deploy restarts the workers: a running task is requeued (M1), so deploy at a quiet time.
