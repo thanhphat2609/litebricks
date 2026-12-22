@@ -23,13 +23,13 @@ Simple, notebook-first, on Azure. Milestones 1 to 7 are done. The [first plan](r
 | **M5** (done) | **Safe for a team.** Google Sign-In, one container per notebook and task for Python, backup and restore | a Python cell cannot read another user's files or any storage key |
 | **M6** (done) | **Compute page and tuning.** Queue length and waiting time, memory per task, tables written as a stream, automatic compaction | [results published](operations/benchmark.md) at 1, 10 and 100 GB |
 | **M7** (done) | **[Worker VMs](infrastructure/multi-vm.md).** Web, API and Postgres on a master VM; jobs on worker VMs that ask the master for work. One VM with SQLite still works | in CI, a master and two workers that share only Postgres and the storage; one worker is stopped during a job, and the job still finishes |
-| **M8** (next) | **Azure demo.** A master VM and a worker VM, a real storage account, managed identity, HTTPS, deployed by CD | the runbook works on Azure from an empty server |
+| **M8** (in progress) | **Azure demo.** [Deploy from GitHub](infrastructure/deploy.md) is built; the Azure part is next. A master VM and a worker VM, a real storage account, managed identity, HTTPS, deployed by CD | the runbook works on Azure from an empty server |
 | Later | stored API keys, a laptop client, other clouds | |
 
 ## What CI runs
 
 | When | What |
 |---|---|
-| Every pull request | structure check, ruff, prettier; backend tests on local disk, on Azurite, and with the catalog in Postgres; a master and two workers, one of which is killed during a job; UI build; browser tests; the Docker demo with three real databases and a killed worker; a notebook that tries to reach keys, files and the storage; backup and restore |
+| Every pull request | structure check, ruff, prettier; backend tests on local disk, on Azurite, and with the catalog in Postgres; a master and two workers, one of which is killed during a job; the deploy script over SSH, twice, against the CI machine; UI build; browser tests; the Docker demo with three real databases and a killed worker; a notebook that tries to reach keys, files and the storage; backup and restore |
 | By hand | `azure-storage.yml`: storage tests on a **real** Azure account. Needs the secret `AZURE_TEST_CONNECTION_STRING`; **not run yet** |
-| With M8 | the deploy workflow, see [decision 0005](adr/0005-deploy-over-ssh-from-github-actions.md) |
+| After CI on `main` | the deploy, when `PROD_DEPLOY_ENABLED` is `true`; **not run yet** |

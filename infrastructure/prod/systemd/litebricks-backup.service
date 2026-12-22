@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteBricks: back up the catalog
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/litebricks/prod/scripts/backup.sh

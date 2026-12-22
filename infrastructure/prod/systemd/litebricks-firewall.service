@@ -1,0 +1,13 @@
+[Unit]
+Description=LiteBricks: keep Python cells away from the private network
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /opt/litebricks/prod/scripts/sandbox-firewall.sh
+
+[Install]
+WantedBy=docker.service multi-user.target

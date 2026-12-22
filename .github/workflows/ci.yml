@@ -17,6 +17,8 @@ jobs:
       - run: python3 scripts/check_structure.py
       - name: ruff (lint + format)
         run: pipx install ruff==0.17.6 && make lint-api
+      - name: shellcheck (deploy scripts)
+        run: shellcheck infrastructure/prod/scripts/*.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -263,3 +265,74 @@ jobs:
         run: |
           docker ps -a
           for c in $(docker ps -aq); do docker inspect -f '== {{.Name}}' $c; docker logs --tail 80 $c 2>&1; done
+
+  deploy:
+    # The real deploy script against this runner: over SSH, as the master and (through the master) as a worker.
+    runs-on: ubuntu-latest
+    env:
+      SCRIPTS: infrastructure/prod/scripts
+    steps:
+      - uses: actions/checkout@v4
+      - name: This runner as a VM with SSH, and the storage
+        run: |
+          IP=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+          echo "IP=$IP" >> "$GITHUB_ENV"
+          sudo apt-get update -q && sudo apt-get install -y -q openssh-server
+          sudo systemctl start ssh
+          sudo chmod go-w "$HOME"
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/key"
+          install -d -m 700 ~/.ssh && cat "$RUNNER_TEMP/key.pub" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+          ssh-keyscan 127.0.0.1 "$IP" > "$RUNNER_TEMP/known_hosts"
+          docker run -d --name azurite -p "$IP:10000:10000" mcr.microsoft.com/azure-storage/azurite:3.35.0 \
+            azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+      - name: Secrets and variables, as GitHub gives them
+        run: |
+          azurite=$(grep '^AZURE_STORAGE_CONNECTION_STRING=' infrastructure/non-prod/.env.example | cut -d= -f2-)
+          jq -nc --arg ip "$IP" --arg user "$USER" --arg azurite "${azurite/azurite:10000/$IP:10000}" \
+            --rawfile key "$RUNNER_TEMP/key" --rawfile known "$RUNNER_TEMP/known_hosts" \
+            --arg password "$(openssl rand -hex 24)" --arg fernet "$(openssl rand -base64 32 | tr '+/' '-_')" \
+            '{PROD_VM_HOST: "127.0.0.1", PROD_WORKER_HOSTS: $ip, PROD_SSH_USER: $user, PROD_SSH_PRIVATE_KEY: $key,
+              PROD_SSH_KNOWN_HOSTS: $known, POSTGRES_PASSWORD: $password, LITEBRICKS_SECRET_KEY: $fernet,
+              GOOGLE_CLIENT_ID: "placeholder", GOOGLE_CLIENT_SECRET: "placeholder",
+              AZURE_STORAGE_CONNECTION_STRING: $azurite}' > "$RUNNER_TEMP/secrets.json"
+          jq -nc '{DOMAIN: "localhost", ACME_EMAIL: "ci@localhost", LITEBRICKS_STORAGE_URI: "az://litebricks",
+            LB_NOTEBOOK_CPUS: "1", LB_ETL_CPUS: "1", LB_HEAVY_CPUS: "1", LB_PYTHON_CPUS: "1"}' > "$RUNNER_TEMP/vars.json"
+          cat > "$RUNNER_TEMP/run.sh" <<'EOF'
+          SECRETS_JSON=$(cat "$RUNNER_TEMP/secrets.json") VARS_JSON=$(cat "$RUNNER_TEMP/vars.json") \
+            SHA=$1 bash infrastructure/prod/scripts/deploy.sh
+          EOF
+      - name: Placeholders do not deploy
+        run: |
+          bash $SCRIPTS/github-placeholders.sh --dry-run | awk '{print $2}' | jq -Rnc '[inputs | capture("(?<key>[^=]+)=(?<value>.*)")] | from_entries' > all.json
+          ! SECRETS_JSON=$(cat all.json) VARS_JSON='{}' SHA=x bash $SCRIPTS/deploy.sh 2> problems.txt || exit 1
+          cat problems.txt && grep -q 'POSTGRES_PASSWORD is not set' problems.txt
+      - name: First deploy, on an empty VM
+        run: bash "$RUNNER_TEMP/run.sh" "$GITHUB_SHA"
+      - name: It works, and the VM is set up
+        run: |
+          curl -skf https://localhost/api/health && echo
+          systemctl is-active litebricks-firewall.service litebricks-backup.timer
+          sudo iptables -S INPUT | grep lb-sandbox
+          sudo ufw status | grep -E '^443/tcp'
+          test "$(sudo stat -c '%u %a' /etc/litebricks/secret.key)" = '10001 400'
+          test "$(stat -c %a /opt/litebricks/prod/multi-vm/master/.env)" = 600
+      - name: Second deploy, a newer version
+        run: |
+          docker tag "litebricks:$GITHUB_SHA" litebricks:next
+          bash "$RUNNER_TEMP/run.sh" next
+          curl -skf https://localhost/api/health && echo
+          test "$(docker inspect -f '{{.Config.Image}}' litebricks-worker-worker-etl-1)" = litebricks:next
+          sudo ls /var/backups/litebricks | tee backups.txt
+          test "$(wc -l < backups.txt)" = 1      # the first deploy had nothing to back up
+      - name: Another secret key is refused
+        run: |
+          jq -c '.LITEBRICKS_SECRET_KEY = "'"$(openssl rand -base64 32 | tr '+/' '-_')"'"' "$RUNNER_TEMP/secrets.json" > other.json
+          mv other.json "$RUNNER_TEMP/secrets.json"
+          ! bash "$RUNNER_TEMP/run.sh" next > out.txt 2>&1 || exit 1
+          grep 'is not the key on master' out.txt
+          curl -skf https://localhost/api/health
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          docker ps -a
+          for c in $(docker ps -aq); do docker inspect -f '== {{.Name}}' "$c"; docker logs --tail 60 "$c" 2>&1; done

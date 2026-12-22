@@ -25,6 +25,7 @@ A small, Databricks-like data platform on one server. SQL runs on **DuckDB**, Py
 | Share data, connect a database | [Data and access](guide/data-and-access.md) |
 | Set limits and storage | [Settings](operations/settings.md) |
 | Know how fast it is, and how much memory it needs | [Benchmark](operations/benchmark.md) |
+| Deploy from GitHub | [Deploy](infrastructure/deploy.md) |
 | Run jobs on other machines | [Many VMs](infrastructure/multi-vm.md) |
 | Let people sign in with Google | [Sign-in](operations/sign-in.md) |
 | Know what is ready for production | [Production](operations/production.md) |

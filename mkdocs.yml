@@ -28,6 +28,7 @@ nav:
   - Infrastructure:
       - Overview: infrastructure/overview.md
       - Many VMs: infrastructure/multi-vm.md
+      - Deploy from GitHub: infrastructure/deploy.md
   - Operations:
       - Settings: operations/settings.md
       - Benchmark: operations/benchmark.md

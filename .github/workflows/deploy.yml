@@ -1,0 +1,92 @@
+# Deploy to the master VM and the worker VMs. Guide: docs/infrastructure/deploy.md, reasons: docs/adr/0005.
+#
+# - Starts when CI succeeds on main, or by hand (Actions > deploy > Run workflow). An older commit is a rollback.
+# - Does nothing until the repository variable PROD_DEPLOY_ENABLED is "true".
+# - All the work is in infrastructure/prod/scripts/deploy.sh, which CI also runs, against the runner itself.
+name: deploy
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit on main (default: the newest)"
+        required: false
+      skip_backup:
+        description: Go on without a backup (only when the server is broken and cannot make one)
+        type: boolean
+        default: false
+
+# One deploy at a time; a second one waits.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read # to look up the CI result of the commit
+
+jobs:
+  plan:
+    if: >-
+      vars.PROD_DEPLOY_ENABLED == 'true' && (
+        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.event == 'push')
+        || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Pick the commit
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTO_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          sha=$(git rev-parse --verify "${AUTO_SHA:-${INPUT_SHA:-origin/main}}^{commit}")
+          git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$sha is not on main"; exit 1; }
+          green=$(gh run list --workflow ci --commit "$sha" --status success --json databaseId --jq length)
+          [ "$green" != 0 ] || { echo "::error::No green CI run for $sha"; exit 1; }
+          if [ -n "$AUTO_SHA" ] && [ "$sha" != "$(git rev-parse origin/main)" ]; then
+            echo "::notice::main has a newer commit, which deploys instead"
+            exit 0
+          fi
+          git cat-file -e "$sha:infrastructure/prod/scripts/deploy.sh" \
+            || { echo "::error::$sha is older than the deploy itself"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: plan
+    if: needs.plan.outputs.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - name: Deploy
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+          SKIP_BACKUP: ${{ inputs.skip_backup }}
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+          VARS_JSON: ${{ toJSON(vars) }}
+        run: bash infrastructure/prod/scripts/deploy.sh
+      # Through the public name: DNS, the Azure rules and the certificate, which Caddy asks for at the first start.
+      - name: Check the site
+        env:
+          DOMAIN: ${{ vars.DOMAIN }}
+        run: |
+          for _ in $(seq 18); do
+            curl -fsS --max-time 10 "https://$DOMAIN/api/health" && { echo; echo "https://$DOMAIN is up"; exit 0; }
+            sleep 10
+          done
+          echo "::error::https://$DOMAIN does not answer. Does the name point to the master, and are 80 and 443 open?"
+          exit 1
