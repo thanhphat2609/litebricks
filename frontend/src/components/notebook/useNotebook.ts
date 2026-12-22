@@ -56,8 +56,9 @@ export function useNotebook(path: string) {
         const i = known.findIndex((k) => content(k.cell) === content(c))
         return { id: i >= 0 ? known.splice(i, 1)[0].id : newId(), ...c }
       })
-      setCells(list.length ? list : [{ id: newId(), kind: 'sql', source: '', name: null, connection: null }])
-      setSaved(JSON.stringify(file.cells.map(({ kind, source, name, connection }) => ({ kind, source, name, connection }))))
+      const first: NbCell[] = list.length ? list : [{ id: newId(), kind: 'sql', source: '', name: null, connection: null }]
+      setCells(first)
+      setSaved(JSON.stringify(strip(first)))
       accept(state)
     })
     return () => { alive.current = false }

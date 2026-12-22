@@ -111,7 +111,7 @@ Open `clean_customers`: the named SQL result `changes` is a Polars LazyFrame in 
 
 ### 5. Create the job and run it
 
-**Jobs & Pipelines > Create job**, name `nightly_sales`. For each notebook press **Add task**, choose the notebook (the task takes its name) and tick what it **runs after**, as in
+**Jobs > Create job**, name `nightly_sales`. For each notebook press **Add task**, choose the notebook (the task takes its name) and tick what it **runs after**, as in
 the picture at the top. The graph grows while you click. Under **Schedule** choose *Daily at 02:00*, then **Create job** and **Run now**.
 
 The three load notebooks run at the same time, then the clean ones, then gold. Each task shows its engines and its data checks; click a task for its log, cell by cell.

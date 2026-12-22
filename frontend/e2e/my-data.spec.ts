@@ -6,6 +6,7 @@ test('a new user has their own database, and others see it only after sharing', 
   const minh = await (await browser.newContext()).newPage()
 
   await signIn(lan, 'Lan Anh')
+  await lan.goto('/catalog')
   await expect(lan.getByText('My data')).toBeVisible()
   for (const s of ['raw', 'silver', 'gold']) await expect(lan.getByRole('treeitem', { name: s })).toBeVisible()
 
@@ -14,6 +15,7 @@ test('a new user has their own database, and others see it only after sharing', 
   await expect(lan.getByRole('cell', { name: '4711' })).toBeVisible()
 
   await signIn(minh, 'Minh')
+  await minh.goto('/catalog')
   await expect(minh.getByText('My data')).toBeVisible()
   await expect(minh.getByText('lan_anh')).toHaveCount(0)
   await runSql(minh, 'SELECT * FROM lan_anh.gold.sales')

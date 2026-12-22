@@ -288,6 +288,14 @@ class JobService:
             [(jid, t["task_key"], t["file_path"], json.dumps(t["parameters"]), json.dumps(t["depends_on"]),
               t["max_retries"], t["retry_delay_seconds"], t["timeout_seconds"], t["position"], t["queue"]) for t in tasks])
 
+    @staticmethod
+    def _next_run(row) -> str | None:
+        """When the schedule fires next (UTC); None without a schedule or while it is paused."""
+        if not row["cron"] or row["schedule_paused"]:
+            return None
+        now = datetime.now(ZoneInfo(row["timezone"]))
+        return croniter(row["cron"], now).get_next(datetime).astimezone(timezone.utc).isoformat(timespec="seconds")
+
     def _job(self, jid: str) -> dict:
         row = self.store.query_one("SELECT * FROM jobs WHERE id=?", (jid,))
         if row is None:
@@ -297,6 +305,7 @@ class JobService:
             "id": row["id"], "name": row["name"], "description": row["description"], "owner": row["owner"],
             "schedule": ({"cron": row["cron"], "timezone": row["timezone"], "paused": bool(row["schedule_paused"])}
                          if row["cron"] else None),
+            "next_run_at": self._next_run(row),
             "max_concurrent_runs": row["max_concurrent_runs"], "timeout_seconds": row["timeout_seconds"],
             "created_at": row["created_at"], "updated_at": row["updated_at"],
             "yaml_path": row["yaml_path"], "yaml_sha": row["yaml_sha"], "parameters": _loads(row["parameters"], {}),

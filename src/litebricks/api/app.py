@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -17,6 +18,15 @@ from .routers import notebooks, sql_jobs, uc
 log = logging.getLogger("litebricks")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "ui" / "static"
 ADMIN_TOKEN_FILE = "admin_token"
+
+
+class Assets(StaticFiles):
+    """Built UI files. Their names change with their content, so a browser may keep them for good."""
+
+    def file_response(self, *args, **kwargs):
+        r = super().file_response(*args, **kwargs)
+        r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return r
 
 
 def _ensure_admin_token(rt: Runtime) -> Path:
@@ -40,6 +50,7 @@ def create_app(rt: Runtime, run_scheduler: bool = True) -> FastAPI:
 
     app = FastAPI(title="LiteBricks", version=__version__, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
     app.state.rt = rt
     if not rt.settings.auth_disabled:
         _ensure_admin_token(rt)
@@ -60,7 +71,7 @@ def create_app(rt: Runtime, run_scheduler: bool = True) -> FastAPI:
     index = STATIC_DIR / "index.html"
     if index.is_file():
         if (STATIC_DIR / "assets").is_dir():
-            app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="assets")
+            app.mount("/assets", Assets(directory=STATIC_DIR / "assets"), name="assets")
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def spa(full_path: str):
@@ -69,7 +80,7 @@ def create_app(rt: Runtime, run_scheduler: bool = True) -> FastAPI:
             candidate = (STATIC_DIR / full_path).resolve()
             if full_path and candidate.is_file() and STATIC_DIR.resolve() in candidate.parents:
                 return FileResponse(candidate)
-            return FileResponse(index)
+            return FileResponse(index, headers={"Cache-Control": "no-cache"})     # names the current asset files
     else:
         @app.get("/", include_in_schema=False)
         def root():

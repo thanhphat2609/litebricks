@@ -255,3 +255,15 @@ def test_compute_and_audit_admin_only(client):
 def test_root_without_built_ui_is_informative(client):
     r = client.get("/")
     assert r.status_code == 200 and "LiteBricks" in r.text
+
+
+def test_built_ui_is_compressed_and_cached(rt, tmp_path, monkeypatch):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<html>app</html>")
+    (tmp_path / "assets" / "app-1a2b.js").write_text("let x = 1;\n" * 1000)
+    monkeypatch.setattr("litebricks.api.app.STATIC_DIR", tmp_path)
+    c = TestClient(create_app(rt, run_scheduler=False))
+    r = c.get("/assets/app-1a2b.js", headers={"Accept-Encoding": "gzip"})
+    assert r.headers["content-encoding"] == "gzip" and "immutable" in r.headers["cache-control"]
+    page = c.get("/jobs/new")                       # any page of the app; it must always name the current files
+    assert page.text == "<html>app</html>" and page.headers["cache-control"] == "no-cache"

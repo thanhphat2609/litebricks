@@ -6,10 +6,13 @@ interface Props<T extends Node> {
   render: (t: T) => ReactNode
   selected?: string | null
   onSelect?: (key: string) => void
+  canSelect?: (key: string) => boolean
   statusOf?: (key: string) => string | undefined
+  height?: number            // of one box
+  label?: string
 }
 
-const W = 184, H = 92, GAP_X = 44, GAP_Y = 16
+const W = 184, GAP_X = 40, GAP_Y = 14
 
 /** Column of each task: one after the last task it depends on. A cycle (while editing) does not hang the page. */
 function columns(tasks: Node[]): Record<string, number> {
@@ -24,8 +27,8 @@ function columns(tasks: Node[]): Record<string, number> {
   return depth
 }
 
-/** The tasks of a job from left to right, with a line for every dependency. */
-export default function TaskGraph<T extends Node>({ tasks, render, selected, onSelect, statusOf }: Props<T>) {
+/** Boxes from left to right with a line for every dependency: the tasks of a job, or the lineage of a table. */
+export default function Graph<T extends Node>({ tasks, render, selected, onSelect, canSelect, statusOf, height: H = 64, label = 'Task graph' }: Props<T>) {
   const depth = columns(tasks)
   const used: number[] = []
   const at: Record<string, { x: number; y: number }> = {}
@@ -39,8 +42,10 @@ export default function TaskGraph<T extends Node>({ tasks, render, selected, onS
     used.push(here.length)
   }
   const width = used.length * (W + GAP_X) - GAP_X + 4, height = Math.max(1, ...used) * (H + GAP_Y) - GAP_Y + 4
+  // a column with fewer boxes sits in the middle
+  for (const [k, p] of Object.entries(at)) p.y += ((Math.max(...used) - used[depth[k]]) * (H + GAP_Y)) / 2
   return (
-    <div className="dag" role="group" aria-label="Task graph">
+    <div className="dag" role="group" aria-label={label}>
       <div style={{ position: 'relative', width, height }}>
         <svg width={width} height={height} aria-hidden="true">
           <defs><marker id="dag-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" /></marker></defs>
@@ -52,7 +57,7 @@ export default function TaskGraph<T extends Node>({ tasks, render, selected, onS
         {tasks.map((t) => (
           <button type="button" key={t.task_key} className={`dag-node ${(statusOf?.(t.task_key) ?? '').toLowerCase()} ${selected === t.task_key ? 'sel' : ''}`}
             style={{ left: at[t.task_key].x, top: at[t.task_key].y + 2, width: W, height: H }} aria-pressed={selected === t.task_key}
-            disabled={!onSelect} onClick={() => onSelect?.(t.task_key)}>{render(t)}</button>
+            disabled={!onSelect || canSelect?.(t.task_key) === false} onClick={() => onSelect?.(t.task_key)}>{render(t)}</button>
         ))}
       </div>
     </div>

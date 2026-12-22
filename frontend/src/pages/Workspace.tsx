@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, Me, WsObject } from '../api'
 import CodeEditor from '../components/CodeEditor'
 import { Confirm, Empty, errMsg, ErrorBox, Modal } from '../components/ui'
 import Icon from '../components/Icon'
+import Menu from '../components/Menu'
 import Notebook, { isNotebook, NB_SUFFIX } from '../components/notebook/Notebook'
 
 const langOf = (p: string) => {
@@ -30,6 +31,7 @@ tasks:
 
 export default function WorkspacePage({ me }: { me: Me }) {
   const nav = useNavigate()
+  const [params, setParams] = useSearchParams()
   const [dirs, setDirs] = useState<Record<string, WsObject[]>>({})
   const [open, setOpen] = useState<Record<string, boolean>>({ '': true })
   const [current, setCurrent] = useState<string | null>(null)
@@ -37,7 +39,7 @@ export default function WorkspacePage({ me }: { me: Me }) {
   const [saved, setSaved] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<null | 'notebook' | 'file' | 'folder' | 'rename' | 'job' | 'delete'>(null)
+  const [dialog, setDialog] = useState<null | 'notebook' | 'file' | 'folder' | 'rename' | 'job' | 'delete'>(params.has('new') ? 'notebook' : null)
   const [input, setInput] = useState('')
   const [nbDirty, setNbDirty] = useState(false)
   const contentRef = useRef(content)
@@ -71,6 +73,14 @@ export default function WorkspacePage({ me }: { me: Me }) {
       setCurrent(p); setContent(f.content); setSaved(f.content); setErr(null); setMsg(null)
     } catch (e) { setErr(errMsg(e)) }
   }
+
+  // the open file is in the address, so a reload or a link comes back to it
+  const wanted = useRef(params.get('file'))
+  useEffect(() => { if (wanted.current) openFile(wanted.current) }, [])      // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (current) { wanted.current = null; setParams({ file: current }, { replace: true }) }
+    else if (!wanted.current) setParams({}, { replace: true })
+  }, [current, setParams])
 
   const [jobId, setJobId] = useState<string | null>(null)
   const save = async (): Promise<boolean> => {
@@ -151,8 +161,8 @@ export default function WorkspacePage({ me }: { me: Me }) {
   const actions = current && (
     <>
       {current.endsWith('.py') && <button onClick={() => { setInput(current.split('/').pop()!.replace(/(\.nb)?\.py$/, '')); setDialog('job') }}>Create job…</button>}
-      <button onClick={() => { setInput(current.split('/').pop()!); setDialog('rename') }}>Rename</button>
-      <button className="danger" onClick={() => setDialog('delete')}>Delete</button>
+      <Menu items={[{ label: 'Rename or move', onClick: () => { setInput(current.split('/').pop()!); setDialog('rename') } },
+        { label: 'Delete', danger: true, onClick: () => setDialog('delete') }]} />
     </>
   )
   return (
@@ -191,7 +201,7 @@ export default function WorkspacePage({ me }: { me: Me }) {
           <ErrorBox error={err} />
           <label className="field">{dialog === 'job' ? 'Job name' : 'Name or full path'}
             <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && input && submit()}
-              placeholder={dialog === 'notebook' ? 'load_orders' : dialog === 'file' ? 'etl/load_orders.py  or  jobs/daily.yaml' : dialog === 'folder' ? 'etl' : ''} /></label>
+              placeholder={dialog === 'notebook' ? 'load_orders' : dialog === 'file' ? 'notes.md  or  queries/report.sql' : dialog === 'folder' ? 'etl' : ''} /></label>
           {(dialog === 'notebook' || dialog === 'file' || dialog === 'folder') && <p className="hint">Relative names are created in <code>{baseDir || '/'}</code>.</p>}
           <div className="row end"><button onClick={() => setDialog(null)}>Cancel</button><button className="primary" disabled={!input} onClick={submit}>{dialog === 'job' ? 'Create job' : 'OK'}</button></div>
         </Modal>

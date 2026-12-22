@@ -6,8 +6,7 @@ import Permissions from '../components/Permissions'
 import {
   Badge, Confirm, DataGrid, Empty, errMsg, ErrorBox, fmtBytes, fmtTime, KeyValues, Modal, Spinner, Tabs, useAsync,
 } from '../components/ui'
-import { fileLabel } from './jobs/shared'
-import { nice } from './Misc'
+import Lineage from './catalog/Lineage'
 import Icon from '../components/Icon'
 
 export default function CatalogPage({ me }: { me: Me }) {
@@ -194,30 +193,6 @@ function History({ name }: { name: string }) {
         {(h.data?.history ?? []).map((x) => <tr key={x.version}><td>{x.version}</td><td>{fmtTime(x.timestamp)}</td><td>{x.operation}</td><td className="muted small">{x.metrics ? Object.entries(x.metrics).slice(0, 4).map(([k, v]) => `${k}=${v}`).join(', ') : ''}</td></tr>)}
       </tbody></table>
       <p className="hint">Query an old version with <code>SELECT * FROM {name} VERSION AS OF 0</code>, or roll back with <code>RESTORE TABLE {name} TO VERSION AS OF 0</code>.</p>
-    </>
-  )
-}
-
-interface Edge { name: string; entity_type: string; path: string | null; cell: string | null }
-const via = (e: Edge) => (e.path ? `${fileLabel(e.path)}${e.cell ? `, cell ${e.cell}` : ''}` : e.entity_type)
-
-function Lineage({ name, onSelect }: { name: string; onSelect: (s: Selection) => void }) {
-  const l = useAsync(() => api.get<{ upstream: Edge[]; downstream: Edge[] }>(`/api/2.1/unity-catalog/tables/${name}/lineage`), [name])
-  const list = (title: string, items: Edge[]) => (
-    <div className="lineage-col"><h4>{title}</h4>
-      {items.map((i) => {
-        const table = !/^(connection|volume):/.test(i.name)
-        return <div key={`${i.name} ${i.entity_type}`} className={`chip ${table ? 'click' : ''}`} title={i.path ?? undefined}
-          onClick={() => table && onSelect({ kind: 'table', name: i.name, tableType: 'MANAGED' })}>{nice(i.name)} <small>via {via(i)}</small></div>
-      })}
-      {!items.length && <span className="muted">none recorded</span>}
-    </div>
-  )
-  return (
-    <>
-      <ErrorBox error={l.error} />
-      {l.data && <div className="lineage">{list('Upstream (reads from)', l.data.upstream)}<div className="chip self">{name}</div>{list('Downstream (feeds)', l.data.downstream)}</div>}
-      <p className="hint">Lineage is captured by itself from SQL and from notebooks, also through Python cells. Only tables you can read are shown.</p>
     </>
   )
 }

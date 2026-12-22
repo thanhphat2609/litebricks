@@ -1,5 +1,8 @@
 // One consistent icon set: 24x24 grid, 1.8px rounded stroke, inherits text colour.
 const P: Record<string, string> = {
+  home: 'M3 11l9-8 9 8 M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5 M10 21v-6h4v6',
+  menu: 'M4 6h16 M4 12h16 M4 18h16',
+  more: 'M5 12h.01 M12 12h.01 M19 12h.01',
   workspace: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   catalog: 'M4 5c0 1.7 3.6 3 8 3s8-1.3 8-3-3.6-3-8-3-8 1.3-8 3z M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5 M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   schema: 'M12 3l9 5-9 5-9-5z M3 13l9 5 9-5',

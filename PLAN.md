@@ -158,7 +158,7 @@ to partitioned read, write-back and a special-character password against real My
 
 ### UI polish (done after P7)
 Categorised sidebar like Databricks (Workspace / Data / SQL / Data Engineering / Compute / Settings), one SVG icon set instead of emoji,
-a Job runs page, and light / dark / match-system themes (persisted; Monaco follows). Measured text contrast is >= 4.5:1 in both themes.
+job runs, and light / dark / match-system themes (persisted; Monaco follows). Measured text contrast is >= 4.5:1 in both themes.
 Not done: a custom Monaco theme that matches the panel colours exactly, and keyboard-navigable tree widgets.
 
 ### P8 Remote client ("install nothing on the VM side, `pip install litebricks` on a laptop")

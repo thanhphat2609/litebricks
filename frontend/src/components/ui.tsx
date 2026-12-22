@@ -7,6 +7,15 @@ export const fmtTime = (s: string | null | undefined) => {
   const d = new Date(s)
   return isNaN(d.getTime()) ? s : d.toLocaleString()
 }
+/** "5 min ago", "in 3 h"; a plain date when it is more than a week away. */
+export const fmtAgo = (s: string, now = Date.now()) => {
+  const ms = new Date(s).getTime() - now, min = Math.abs(ms) / 60000
+  if (isNaN(ms)) return s
+  if (min < 1) return ms > 0 ? 'in a moment' : 'just now'
+  if (min >= 7 * 24 * 60) return new Date(s).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  const text = min < 60 ? `${Math.floor(min)} min` : min < 48 * 60 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} days`
+  return ms > 0 ? `in ${text}` : `${text} ago`
+}
 export const fmtBytes = (n: number | null | undefined) => {
   if (n == null) return '—'
   const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let v = n
@@ -41,12 +50,17 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
 }
 
 // ---------------------------------------------------------------- small components
-export function Badge({ status }: { status: string }) {
+/** A time in words; the exact time shows on hover. */
+export function Time({ at }: { at: string | null | undefined }) {
+  return at ? <time className="nowrap" dateTime={at} title={fmtTime(at)}>{fmtAgo(at)}</time> : <>—</>
+}
+
+export function Badge({ status, label }: { status: string; label?: string }) {
   const cls = ({
     SUCCESS: 'ok', FINISHED: 'ok', RUNNING: 'run', PENDING: 'pend', QUEUED: 'pend', FAILED: 'bad', TIMED_OUT: 'bad',
-    CANCELED: 'warn', SKIPPED: 'muted', MANAGED: 'muted', EXTERNAL: 'muted', VIEW: 'run',
+    CANCELED: 'warn', PAUSED: 'warn', SKIPPED: 'muted', MANAGED: 'muted', EXTERNAL: 'muted', VIEW: 'run',
   } as Record<string, string>)[status] ?? 'muted'
-  return <span className={`badge ${cls}`}>{status.replace('_', ' ')}</span>
+  return <span className={`badge ${cls}`}>{label ?? status.replace('_', ' ')}</span>
 }
 
 export function ErrorBox({ error }: { error: string | null }) {
@@ -102,19 +116,22 @@ const cell = (v: unknown): ReactNode => {
   return String(v)
 }
 
+const isNumeric = (type?: string) => /^(u?(tiny|small|big|huge)?int(eger|\d+)?|long|short|byte|decimal|numeric|double|float\d*|real)\s*(\(.*\))?$/i.test(type ?? '')
+
 export function DataGrid({ columns, rows, maxRows = 1000 }: { columns: { name: string; type?: string }[]; rows: unknown[][]; maxRows?: number }) {
   const [all, setAll] = useState(false)
   const shown = all ? rows : rows.slice(0, maxRows)
   if (!columns.length) return null
+  const num = columns.map((c) => isNumeric(c.type))
   return (
     <div className="grid-wrap">
       <table className="grid">
         <thead>
-          <tr><th className="rownum">#</th>{columns.map((c, i) => <th key={i} title={c.type}>{c.name}<small>{c.type}</small></th>)}</tr>
+          <tr><th className="rownum">#</th>{columns.map((c, i) => <th key={i} title={c.type} className={num[i] ? 'num' : ''}>{c.name}<small>{c.type}</small></th>)}</tr>
         </thead>
         <tbody>
           {shown.map((r, i) => (
-            <tr key={i}><td className="rownum">{i + 1}</td>{r.map((v, j) => <td key={j} className={typeof v === 'number' ? 'num' : ''}>{cell(v)}</td>)}</tr>
+            <tr key={i}><td className="rownum">{i + 1}</td>{r.map((v, j) => <td key={j} className={num[j] || typeof v === 'number' ? 'num' : ''}>{cell(v)}</td>)}</tr>
           ))}
         </tbody>
       </table>
