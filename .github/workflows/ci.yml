@@ -223,6 +223,7 @@ jobs:
               echo "POSTGRES_PASSWORD=$password"
               echo "DOCKER_GID=$(stat -Lc %g /var/run/docker.sock)"
               echo "AZURE_STORAGE_ACCOUNT_NAME="
+              printf '%s\n' LB_NOTEBOOK_CPUS=1 LB_ETL_CPUS=1 LB_HEAVY_CPUS=1 LB_PYTHON_CPUS=1   # a small runner
               echo "${azurite/azurite:10000/$IP:10000}"
             } >> $DIR/$vm/.env
           done

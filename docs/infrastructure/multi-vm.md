@@ -109,7 +109,7 @@ docker compose up -d
 
 **Compute** in the web app now lists the machine and its queues. Without it, look at `docker compose logs`.
 
-To get shares that fit the VM: `python3 infrastructure/scripts/gen_queues.py --target worker-vm --queues etl:1,heavy:2`. Start the file it writes **instead of** the other one, from the same folder.
+Docker does not start a container that asks for more CPUs than the VM has. To get shares that fit the VM: `python3 infrastructure/scripts/gen_queues.py --target worker-vm --queues etl:1,heavy:2`. Start the file it writes **instead of** the other one, from the same folder.
 
 ## Day to day
 
