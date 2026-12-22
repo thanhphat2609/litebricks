@@ -1,0 +1,79 @@
+/* Plain elements and small text helpers. */
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  font: 14px/1.45 var(--font);
+  color: var(--text);
+  background: var(--bg);
+}
+code,
+pre,
+.mono {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+code {
+  background: var(--code-inline);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+h1 {
+  font-size: 22px;
+  margin: 0;
+}
+h2 {
+  font-size: 18px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+h3 {
+  font-size: 15px;
+  margin: 18px 0 8px;
+}
+h4 {
+  margin: 16px 0 6px;
+}
+small {
+  color: var(--muted);
+  font-weight: normal;
+  margin-left: 4px;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 12px;
+}
+.grow {
+  flex: 1;
+}
+.hint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.pad {
+  padding: 8px 12px;
+}
+.icon {
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+::selection {
+  background: var(--focus);
+}

@@ -1,0 +1,32 @@
+{
+  "name": "litebricks-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write src e2e",
+    "lint": "prettier --check src e2e",
+    "e2e": "playwright test",
+    "screenshots": "SCREENSHOTS=1 playwright test demo-job screenshots --trace off"
+  },
+  "dependencies": {
+    "@monaco-editor/react": "^4.6.0",
+    "monaco-editor": "^0.52.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "prettier": "^3.10.2",
+    "typescript": "^5.5.4",
+    "vite": "^5.4.0"
+  }
+}

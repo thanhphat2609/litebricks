@@ -3,11 +3,11 @@
 
 # ---- stage 1: build the UI (Node is build-time only) -------------------------------------------------
 FROM node:22-alpine AS ui
-WORKDIR /build/frontend
-COPY frontend/package.json frontend/package-lock.json ./
+WORKDIR /build/apps/web
+COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
-COPY frontend/ ./
-# vite.config.ts writes to ../src/litebricks/ui/static
+COPY apps/web/ ./
+# vite.config.ts writes to ../api/litebricks/ui/static
 RUN npm run build
 
 # ---- stage 2: python runtime -------------------------------------------------------------------------
@@ -17,9 +17,9 @@ ENV PYTHONUNBUFFERED=1 \
     LITEBRICKS_HOME=/data
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
-COPY src/ ./src/
-COPY --from=ui /build/src/litebricks/ui/static ./src/litebricks/ui/static
+COPY apps/api/pyproject.toml ./
+COPY apps/api/litebricks/ ./litebricks/
+COPY --from=ui /build/apps/api/litebricks/ui/static ./litebricks/ui/static
 RUN pip install .
 
 # Unprivileged user; /data holds the metastore, Delta tables, secret.key, admin_token and job logs.

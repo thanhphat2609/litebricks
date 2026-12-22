@@ -1,0 +1,42 @@
+/* The sign-in page. */
+.login {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--side);
+}
+.login-card {
+  background: var(--panel);
+  color: var(--text);
+  padding: 28px 32px;
+  border-radius: 8px;
+  width: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--line);
+}
+.login-card .brand {
+  color: var(--text);
+  padding: 0 0 4px;
+}
+.login-card button.primary {
+  justify-content: center;
+  padding: 8px;
+}
+.login-card input {
+  width: 100%;
+  padding: 8px 10px;
+}
+.row.share {
+  align-items: stretch;
+}
+.row.share > * {
+  height: 34px;
+  box-sizing: border-box;
+}
+
+label.icon-btn {
+  cursor: pointer;
+}

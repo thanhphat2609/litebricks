@@ -1,0 +1,65 @@
+/* The trees of the catalog, the workspace and connections. */
+.tree {
+  padding: 4px 0;
+  font-size: 13.5px;
+}
+.indent {
+  padding-left: 14px;
+}
+.tree-title {
+  padding: 10px 10px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.node {
+  display: flex;
+  align-items: center;
+  padding: 3px 8px 3px 4px;
+  cursor: default;
+  white-space: nowrap;
+  gap: 2px;
+}
+.node:hover {
+  background: var(--hover);
+}
+.node.sel {
+  background: var(--sel);
+}
+.node.leaf {
+  padding-left: 22px;
+}
+.node .label {
+  cursor: pointer;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.node .label .icon {
+  color: var(--muted);
+}
+.node.sel .label .icon {
+  color: var(--accent);
+}
+.chev {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.chev:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}

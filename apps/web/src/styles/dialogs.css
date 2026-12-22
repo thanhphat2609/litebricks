@@ -1,0 +1,47 @@
+/* Dialogs. */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--backdrop);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 7vh;
+  z-index: 50;
+}
+.modal {
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 8px;
+  width: 460px;
+  max-width: 94vw;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 12px 40px var(--shadow);
+  border: 1px solid var(--line);
+}
+.modal.wide {
+  width: 780px;
+}
+.modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.modal-head h3 {
+  margin: 0;
+}
+.modal-body {
+  padding: 8px 18px 16px;
+  overflow: auto;
+}
+.task-card {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 8px 0;
+  background: var(--panel-2);
+}

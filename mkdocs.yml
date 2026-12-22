@@ -1,0 +1,44 @@
+site_name: LiteBricks
+site_description: A small, Databricks-like data platform on DuckDB, Polars and Delta Lake
+repo_url: https://github.com/thanhphat2609/litebricks
+docs_dir: docs
+theme:
+  name: material
+  features: [navigation.tabs, navigation.sections, search.highlight, content.code.copy]
+markdown_extensions:
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+nav:
+  - Home: index.md
+  - Getting started:
+      - Demo in non-prod: getting-started/demo.md
+      - Development: getting-started/development.md
+  - Guide:
+      - Notebooks: guide/notebooks.md
+      - Jobs: guide/jobs.md
+      - Data and access: guide/data-and-access.md
+  - Architecture:
+      - Overview: architecture/overview.md
+      - Codemap: architecture/codemap.md
+  - Infrastructure:
+      - Overview: infrastructure/overview.md
+      - Many VMs (design): infrastructure/multi-vm.md
+  - Operations:
+      - Settings: operations/settings.md
+      - Production: operations/production.md
+  - Design system: design/design-system.md
+  - Decisions:
+      - adr/README.md
+      - "0001 Delta and our own catalog": adr/0001-delta-tables-and-our-own-catalog.md
+      - "0002 Notebooks only": adr/0002-notebooks-without-a-library-or-yaml.md
+      - "0003 Queue in SQLite": adr/0003-task-queue-in-sqlite.md
+      - "0004 Azure Blob only": adr/0004-azure-blob-only.md
+      - "0005 Deploy over SSH": adr/0005-deploy-over-ssh-from-github-actions.md
+      - "0006 Repository structure": adr/0006-repository-structure.md
+  - Roadmap: roadmap.md
+  - First plan (history): research/first-plan.md

@@ -1,5 +1,5 @@
 # MASTER VM: UI + API + scheduler/orchestrator, the shared Postgres metastore and the HTTPS entry point.
-# It enqueues runs; worker VMs (../worker) pull them. See infrastructure/docs/multi-vm-setup.md.
+# It enqueues runs; worker VMs (../worker) pull them. See docs/infrastructure/multi-vm.md.
 #
 # Requires the planned P11 code (Postgres metastore, queues, `litebricks worker`); not runnable against v0.2.0.
 

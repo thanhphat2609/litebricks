@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create the GitHub secrets and variables the future deploy workflow needs (PLAN.md section 9), with PLACEHOLDER values.
+# Create the GitHub secrets and variables the future deploy workflow needs (docs/adr/0005), with PLACEHOLDER values.
 # Run it once, where `gh` is signed in as someone who can change this repository's settings:
 #
 #   bash infrastructure/prod/scripts/github-placeholders.sh [--repo owner/name] [--dry-run]

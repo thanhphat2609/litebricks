@@ -1,0 +1,253 @@
+# Codemap
+
+Where to find what. **Add a line when you add a file**: CI checks that every app file is here (`scripts/check_structure.py`).
+
+## The repository
+
+| Folder | What it is |
+|---|---|
+| `apps/api/` | the Python package `litebricks` (server, workers, engine) and its `tests/` |
+| `apps/web/` | the web app (React, TypeScript, Vite) in `src/`, browser tests in `e2e/` |
+| `docs/` | these pages; `docs/images/` comes from `make screenshots` |
+| `infrastructure/` | Docker image, non-prod and prod files, sizing scripts |
+| `scripts/` | `check_structure.py` (CI), `clean.ps1` (Windows clean-up) |
+| `.github/workflows/` | `ci.yml` for every pull request, `azure-storage.yml` by hand |
+| `.devcontainer/` | the Codespace |
+
+## Server and engine: `apps/api/litebricks/`
+
+### Top level
+
+| File | What it does |
+|---|---|
+| `__main__.py` | The `litebricks` command: serve, worker, token, init |
+| `config.py` | Runtime configuration and on-disk layout |
+| `errors.py` | Exception hierarchy. Each carries an HTTP status so the API layer can map it directly |
+| `filestore.py` | File trees (workspace, run logs, volumes) on local disk or in Azure Blob, behind one small interface |
+| `runtime.py` | Composition root: builds every service from a Settings object |
+| `sdk.py` | The API job scripts use:  `import litebricks as lb` |
+| `storage.py` | Where Delta table data lives: local disk (default) or Azure Blob Storage (`az://container/prefix`) |
+
+### Server
+
+| File | What it does |
+|---|---|
+| `api/app.py` | FastAPI application factory |
+| `api/deps.py` | Who is calling (token), and access to the services |
+
+### Routes
+
+| File | What it does |
+|---|---|
+| `api/routers/files.py` | Files in volumes: list, download, upload and delete |
+| `api/routers/jobs.py` | Jobs and their runs |
+| `api/routers/notebooks.py` | Notebooks: open, save, run cells, stop, restart. The page asks for `state` while something runs |
+| `api/routers/sql.py` | SQL statements and the query history |
+| `api/routers/system.py` | Health, the audit log, and what this server runs on |
+| `api/routers/uc.py` | Unity-Catalog-style endpoints: catalogs, schemas, tables, volumes, permissions, lineage |
+| `api/routers/users.py` | Sign-in, users, groups and access tokens |
+| `api/routers/workspace.py` | Workspace files: list, read, write, move and delete |
+
+### Catalog: names, permissions, users
+
+| File | What it does |
+|---|---|
+| `catalog/accounts.py` | Email sign-in (demo mode): one email address = one account; the display name becomes the storage name |
+| `catalog/containers.py` | Catalogs and schemas |
+| `catalog/grants.py` | Who may do what: grants, sharing and owners |
+| `catalog/models.py` | The records of the catalog as small data classes |
+| `catalog/names.py` | Checks the names of people, groups and objects |
+| `catalog/permissions.py` | Privilege model (Unity-Catalog style) |
+| `catalog/personal.py` | Everyone's own database with `raw`, `silver` and `gold` |
+| `catalog/principals.py` | Users, groups and access tokens |
+| `catalog/service.py` | Joins the parts below into one object; lineage, audit, query history |
+| `catalog/store.py` | SQLite-backed metastore. One connection per operation (WAL mode), explicit transactions |
+| `catalog/tables.py` | The records of tables and views. Their data is read and written in `engine/tables.py` |
+| `catalog/volumes.py` | Volumes: folders for files, reached as `/Volumes/<catalog>/<schema>/<volume>/...` |
+
+### Connections to other databases
+
+| File | What it does |
+|---|---|
+| `connections/client.py` | Talking to external databases: URI building, reads (ConnectorX -> Polars), writes/DDL (SQLAlchemy) |
+| `connections/service.py` | Connection objects in the catalog: privileges, encrypted secrets, audit |
+
+### Table data
+
+| File | What it does |
+|---|---|
+| `engine/arrow.py` | Data types: brings Polars, Arrow and pandas data to the types that Delta can store |
+| `engine/merge.py` | `MERGE INTO`: DuckDB computes the source, delta-rs applies it in one commit |
+| `engine/tables.py` | Table data access: Polars / Arrow <-> Delta, with catalog permission checks and registration |
+| `engine/volume_copy.py` | `COPY ... TO` a volume |
+
+### SQL engine
+
+| File | What it does |
+|---|---|
+| `engine/sql/binder.py` | Turns names into tables: resolves them, checks permissions, expands views, and finds volume paths |
+| `engine/sql/catalog_commands.py` | SHOW, CREATE and DROP of catalogs, schemas, volumes and connections, and GRANT / REVOKE |
+| `engine/sql/commands.py` | USE, DESCRIBE, OPTIMIZE, VACUUM and the other commands about one table |
+| `engine/sql/ddl.py` | CREATE TABLE, CREATE VIEW and DROP |
+| `engine/sql/dml.py` | INSERT, DELETE and UPDATE. MERGE is in `engine/merge.py` |
+| `engine/sql/query.py` | Runs a checked query on DuckDB: a fresh, locked connection for each query, with a time limit |
+| `engine/sql/results.py` | What a statement returns, and what is kept between statements and cells |
+| `engine/sql/service.py` | Start here: runs a statement, chooses the part that handles it |
+| `engine/sql/text.py` | Works on the SQL text: splits statements, hides secrets, and matches the Databricks-style commands |
+
+### Jobs, queue and workers
+
+| File | What it does |
+|---|---|
+| `jobs/checks.py` | Checks a job before it is saved: files, task graph, parameters and schedule |
+| `jobs/definitions.py` | Create, change, list and delete jobs |
+| `jobs/leases.py` | The worker's side of the queue: claim a task, keep it, report the result; and take back tasks of lost workers |
+| `jobs/pipeline.py` | Pipeline definitions as YAML files in the workspace (the source of truth for a job) |
+| `jobs/process.py` | Starting and stopping the OS processes that run user code (job tasks and open notebooks) |
+| `jobs/queue.py` | The task queue: every run's state lives in the metastore, so any process can move it forward |
+| `jobs/queue_schema.py` | The tables, states and claims of the task queue |
+| `jobs/runs.py` | Start, stop, repair and look at runs: state, logs, notebook outputs and lineage |
+| `jobs/schema.py` | The tables of jobs, tasks and runs in the metastore |
+| `jobs/service.py` | Joins the parts below into one object; the scheduler |
+| `jobs/worker.py` | A worker: claims tasks from its queues and runs each attempt as an OS process |
+
+### Notebooks
+
+| File | What it does |
+|---|---|
+| `notebooks/format.py` | The notebook file: plain text in the `# %%` cell format, so it is easy to read and to compare in git |
+| `notebooks/host.py` | Starts, watches and stops the processes of open notebooks (the queue `interactive`) |
+| `notebooks/kernel.py` | The process of one open notebook: `python -m litebricks.notebooks.kernel <session id> <folder>` |
+| `notebooks/output.py` | What a cell shows: printed text and tables, as messages for the page or as text for a task log |
+| `notebooks/params.py` | Parameters in SQL cells: `WHERE day = :run_date`. In Python cells they are the dictionary `params` |
+| `notebooks/runner.py` | Runs the cells of one notebook: SQL on DuckDB, Python with Polars, and both see each other's results by name |
+| `notebooks/service.py` | Open notebooks. Each has its own Python process (a *session*) that keeps the variables between cells |
+
+### Workspace files
+
+| File | What it does |
+|---|---|
+| `workspace/files.py` | Workspace: the file tree users edit (Python files for jobs, SQL, YAML pipelines, notes). Every path is jailed |
+
+## Web app: `apps/web/src/`
+
+### Top level
+
+| File | What it does |
+|---|---|
+| `App.tsx` | Pages and their addresses; loads pages with the editor later |
+| `api.ts` | Thin typed client for the LiteBricks REST API |
+| `lazyPage.ts` | A page in its own file, loaded when it is first opened |
+| `main.tsx` | Starts the app and loads the styles in order |
+| `monaco-setup.ts` | Bundle Monaco locally (no CDN) with only the languages we need, so the UI works offline |
+| `theme.ts` | Light, dark or the system's theme |
+
+### Shared parts
+
+| File | What it does |
+|---|---|
+| `components/CatalogTree.tsx` | Lazy-loading catalog -> schema -> table/volume tree |
+| `components/CodeEditor.tsx` | Monaco wrapper. Ctrl/Cmd+Enter -> onRun, Ctrl/Cmd+S -> onSave |
+| `components/Graph.tsx` | Boxes and arrows from left to right, for jobs and lineage |
+| `components/Icon.tsx` | One consistent icon set: 24x24 grid, 1.8px rounded stroke, inherits text colour |
+| `components/Menu.tsx` | The "⋯" button: actions that are needed less often |
+| `components/Permissions.tsx` | The Permissions tab: share, grant, revoke |
+| `components/Sidebar.tsx` | The main menu. On a small screen it is closed behind a button at the top |
+| `components/ui.tsx` | Shared parts: badges, dialogs, tabs, grids, messages, times |
+
+### Notebook editor
+
+| File | What it does |
+|---|---|
+| `components/notebook/CellView.tsx` | One cell: its engine, code, buttons and result |
+| `components/notebook/Markdown.tsx` | Shows text cells; never uses HTML from the text |
+| `components/notebook/Notebook.tsx` | A notebook: toolbar and cells |
+| `components/notebook/useNotebook.ts` | The cells of a notebook file, and the results of the user's session of that notebook |
+
+### Pages
+
+| File | What it does |
+|---|---|
+| `pages/Admin.tsx` | Users, audit log and run lineage |
+| `pages/Catalog.tsx` | The catalog tree and the chosen object |
+| `pages/Compute.tsx` | Engines, queues and workers |
+| `pages/Connections.tsx` | The list of connections |
+| `pages/History.tsx` | Earlier SQL statements |
+| `pages/Home.tsx` | The first page: start something, or go on with what you did last |
+| `pages/Login.tsx` | Sign in by email or access token |
+| `pages/SqlEditor.tsx` | Write and run SQL, download the result |
+| `pages/Workspace.tsx` | Files and notebooks |
+
+### Catalog pages
+
+| File | What it does |
+|---|---|
+| `pages/catalog/CatalogView.tsx` | One catalog |
+| `pages/catalog/CreateDialog.tsx` | Create a catalog, schema or volume |
+| `pages/catalog/Lineage.tsx` | The lineage graph of a table |
+| `pages/catalog/SchemaView.tsx` | One schema: its tables and volumes |
+| `pages/catalog/TableTabs.tsx` | Columns, sample data and history of a table |
+| `pages/catalog/TableView.tsx` | One table or view |
+| `pages/catalog/VolumeView.tsx` | One volume: list, upload, download, delete files |
+
+### Connection pages
+
+| File | What it does |
+|---|---|
+| `pages/connections/ConnectionForm.tsx` | Create or edit a connection |
+| `pages/connections/ConnectionView.tsx` | One connection: test it, how to use it |
+| `pages/connections/types.ts` | Types for the connection pages |
+
+### Job pages
+
+| File | What it does |
+|---|---|
+| `pages/jobs/JobDetailPage.tsx` | One job: graph, schedule, runs |
+| `pages/jobs/JobEditorPage.tsx` | Make a job: graph, tasks, schedule, parameters |
+| `pages/jobs/JobsHead.tsx` | Title and tabs shared by the list of jobs and the list of runs |
+| `pages/jobs/JobsPage.tsx` | The list of jobs |
+| `pages/jobs/ParamRows.tsx` | Edit parameters as rows of name and value |
+| `pages/jobs/RunDetailPage.tsx` | One run: graph, checks, log, repair |
+| `pages/jobs/RunsPage.tsx` | The list of runs |
+| `pages/jobs/Schedule.tsx` | Pick a common schedule from the list, or write a cron expression |
+| `pages/jobs/TaskBox.tsx` | What a box in a job's graph shows |
+| `pages/jobs/TaskPanel.tsx` | The settings of one task |
+| `pages/jobs/cron.ts` | Schedules in words: "Daily at 02:00" |
+| `pages/jobs/shared.tsx` | Names, labels and lists used by the job pages |
+
+### Workspace pages
+
+| File | What it does |
+|---|---|
+| `pages/workspace/FileToolbar.tsx` | The bar above a plain file; Validate and Sync for YAML |
+| `pages/workspace/FileTree.tsx` | The folders at the left, and the buttons to add to them |
+| `pages/workspace/NameDialog.tsx` | Asks for the name of a new file, folder or job, or a new name |
+| `pages/workspace/files.ts` | Small facts about workspace paths |
+| `pages/workspace/useFolders.ts` | Which folders were read and which are open |
+
+### Styles
+
+| File | What it does |
+|---|---|
+| `styles/base.css` | Plain elements and small text helpers |
+| `styles/blocks.css` | Badges, messages, code, key/value lists and cards |
+| `styles/controls.css` | Buttons, inputs and form rows. Fields next to each other have the same height |
+| `styles/dialogs.css` | Dialogs |
+| `styles/editor.css` | The SQL editor and the file editor |
+| `styles/home.css` | The "..." menu, Home, and other small parts |
+| `styles/jobs.css` | The graph of a job or of lineage, and the job editor |
+| `styles/layout.css` | The menu at the left, pages, and split panes |
+| `styles/login.css` | The sign-in page |
+| `styles/notebook.css` | Notebook cells and their results |
+| `styles/small-screens.css` | Small screens: the menu opens over the page. This file comes last |
+| `styles/tables.css` | Tabs, lists and result grids |
+| `styles/tokens.css` | Every colour and font of the app, for the light and the dark theme. No other file names a colour |
+| `styles/tree.css` | The trees of the catalog, the workspace and connections |
+
+## Tests
+
+| Where | What |
+|---|---|
+| `apps/api/tests/` | one `test_<part>.py` per part; `conftest.py` has the shared fixtures, `demo_sources.py` small copies of the demo databases |
+| `apps/web/e2e/` | a real browser on a real server: the demo job, notebooks, own data and sharing, Home and phone; `screenshots.spec.ts` makes the pictures |
+| `infrastructure/non-prod/example-sources/verify.py` | the whole demo through the API with three real databases (CI job `docker`) |

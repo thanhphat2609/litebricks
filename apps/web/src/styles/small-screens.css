@@ -1,0 +1,115 @@
+/* Small screens: the menu opens over the page. This file comes last. */
+@media (max-width: 800px) {
+  .app {
+    flex-direction: column;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    height: 48px;
+    padding: 0 10px;
+    background: var(--side);
+    color: var(--on-dark);
+    font-weight: 700;
+  }
+  .topbar .icon-btn,
+  .topbar .icon-btn:hover:not(:disabled) {
+    color: var(--on-dark);
+    background: none;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .sidebar {
+    position: fixed;
+    top: 48px;
+    bottom: 0;
+    left: 0;
+    width: 260px;
+    z-index: 40;
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform 0.15s,
+      visibility 0.15s;
+  }
+  .sidebar.open {
+    visibility: visible;
+    transform: none;
+  }
+  .sidebar .brand {
+    display: none;
+  }
+  .nav {
+    padding: 11px 16px;
+  }
+  .nav-backdrop {
+    position: fixed;
+    inset: 48px 0 0;
+    background: var(--backdrop);
+    z-index: 30;
+  }
+  .page {
+    padding: 14px 14px 32px;
+  }
+  .page-head,
+  .page-head .row,
+  .detail-head,
+  .detail-head .row {
+    flex-wrap: wrap;
+  }
+  .detail {
+    padding: 14px;
+  }
+  table.plain {
+    display: block;
+    overflow-x: auto;
+  }
+  .home-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-cols table.plain {
+    display: table;
+  }
+  dl.kv {
+    grid-template-columns: 1fr 1fr;
+  }
+  .tabs {
+    overflow-x: auto;
+  }
+  .tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .split,
+  .sql-body {
+    flex-direction: column;
+  }
+  .tree-pane,
+  .tree-pane.slim {
+    width: auto;
+    max-height: 34%;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .job-editor {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .job-graph {
+    width: 100%;
+  }
+  .task-panel {
+    width: auto;
+  }
+  .nb-cells {
+    padding: 4px 8px 40vh;
+  }
+  .nb-head {
+    flex-wrap: wrap;
+  }
+  .nb-add {
+    opacity: 1;
+  }
+}

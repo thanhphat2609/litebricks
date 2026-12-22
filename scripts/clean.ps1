@@ -5,8 +5,8 @@ param([switch]$All)
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$targets = @(".venv", "frontend\node_modules", ".pytest_cache", "build", "dist", "src\litebricks.egg-info")
-if ($All) { $targets += @("src\litebricks\ui\static", "lb_data") }
+$targets = @(".venv", "apps\web\node_modules", "apps\api\.pytest_cache", "apps\api\build", "apps\api\litebricks.egg-info")
+if ($All) { $targets += @("apps\api\litebricks\ui\static", "lb_data", "apps\api\lb_data") }
 
 foreach ($t in $targets) {
     if (Test-Path $t) {

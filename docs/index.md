@@ -1,0 +1,30 @@
+# LiteBricks
+
+A small, Databricks-like data platform on one server. SQL runs on **DuckDB**, Python runs on **Polars**, and tables are **Delta Lake** on Azure Blob Storage or local disk.
+
+**Status:** milestones 1 to 4 are done and tested. It has **not** run on a real Azure account yet. See the [roadmap](roadmap.md).
+
+## What it does
+
+| Area | What you get |
+|---|---|
+| Notebooks | SQL cells on DuckDB and Python cells on Polars that share results by name; the engine is always shown |
+| Jobs | Notebook → notebook graphs made in the UI, schedules, parameters, data checks, repair run |
+| Catalog | Your own database at the first sign-in, sharing, permissions, volumes, history, lineage as a graph |
+| Connections | Read from MySQL, PostgreSQL, SQL Server and SQLite; passwords are encrypted |
+| Compute | Queues with their own workers, CPU and RAM on one VM; a dead worker's tasks run again |
+
+## I want to…
+
+| | Read |
+|---|---|
+| See it working | [Demo in non-prod](getting-started/demo.md) |
+| Change the code | [Development](getting-started/development.md), then the [codemap](architecture/codemap.md) |
+| Write notebooks | [Notebooks](guide/notebooks.md) |
+| Schedule notebooks | [Jobs](guide/jobs.md) |
+| Share data, connect a database | [Data and access](guide/data-and-access.md) |
+| Set limits, storage and sign-in | [Settings](operations/settings.md) |
+| Know what is ready for production | [Production](operations/production.md) |
+| Understand how it fits together | [Architecture overview](architecture/overview.md) |
+| Change the look | [Design system](design/design-system.md) |
+| Know why we chose X | [Decisions](adr/README.md) |

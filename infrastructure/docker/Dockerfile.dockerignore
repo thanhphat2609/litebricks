@@ -1,5 +1,6 @@
 .git
 .venv
+**/.venv
 **/__pycache__
 **/*.py[cod]
 .pytest_cache
@@ -8,7 +9,10 @@ build
 dist
 lb_data
 .env
-frontend/node_modules
+apps/web/node_modules
+apps/web/test-results
+apps/api/tests
+docs
 # rebuilt inside the image by the "ui" stage
-src/litebricks/ui/static
+apps/api/litebricks/ui/static
 infrastructure

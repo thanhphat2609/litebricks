@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "litebricks"
+version = "0.2.0"
+description = "A lightweight, single-node Databricks-style lakehouse on DuckDB + Polars + Delta"
+requires-python = ">=3.11"
+dependencies = [
+  "polars>=1.0",
+  "duckdb>=1.3",
+  "deltalake>=0.25",
+  "pyarrow>=15",
+  "pandas",           # required by Polars' write_database(engine="sqlalchemy") used for remote writes
+  "sqlglot>=25",
+  "croniter>=2",
+  "tzdata",
+  "cryptography",
+  "connectorx",
+  "sqlalchemy>=2",
+  "pymysql",
+  "pymssql",
+  "psycopg2-binary",
+  "fastapi>=0.110",
+  "azure-storage-blob>=12.19",
+  "azure-identity>=1.15",
+  "uvicorn[standard]>=0.29",
+  "pydantic>=2",
+  "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-xdist>=3.6", "httpx>=0.27", "ruff==0.17.6"]
+
+[project.scripts]
+litebricks = "litebricks.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["litebricks*"]
+
+[tool.setuptools.package-data]
+litebricks = ["ui/static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, import order, bugbear, pyupgrade, simplify
+select = ["E", "W", "F", "I", "B", "UP", "SIM"]
+ignore = ["B008"]                   # FastAPI's Depends() in defaults is the intended pattern
+
+[tool.ruff.lint.per-file-ignores]
+# notebooks: names of SQL results from other cells, imports in any cell, long SQL
+"*.nb.py" = ["E402", "E501", "F821", "I", "B018"]
+
+[tool.ruff.format]
+exclude = ["*.nb.py"]

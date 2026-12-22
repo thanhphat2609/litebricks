@@ -1,0 +1,129 @@
+/* Tabs, lists and result grids. */
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  margin: 12px 0;
+}
+.tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 8px 14px;
+  color: var(--muted);
+}
+.tab:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+.tab.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+table.plain {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+table.plain th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--panel-2);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+table.plain td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line-2);
+  vertical-align: top;
+}
+table.plain tr:last-child td {
+  border-bottom: 0;
+}
+.nowrap {
+  white-space: nowrap;
+}
+tr.click {
+  cursor: pointer;
+}
+tr.click:hover td {
+  background: var(--hover);
+}
+td.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+td.stmt {
+  max-width: 600px;
+  word-break: break-word;
+}
+td .icon {
+  margin-right: 6px;
+  color: var(--muted);
+}
+.err-line {
+  color: var(--bad);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.grid-wrap {
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  max-height: 100%;
+}
+table.grid {
+  border-collapse: collapse;
+  font-size: 12.5px;
+  min-width: 100%;
+}
+table.grid th {
+  position: sticky;
+  top: 0;
+  background: var(--grid-head);
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line-2);
+  white-space: nowrap;
+}
+table.grid th small {
+  display: block;
+  font-size: 10.5px;
+  font-weight: normal;
+  margin: 0;
+}
+table.grid td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line-2);
+  border-right: 1px solid var(--grid-line);
+  white-space: nowrap;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+table.grid th.num,
+table.grid td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rownum {
+  color: var(--muted);
+  text-align: right;
+  background: var(--rownum-bg);
+  width: 1%;
+}
+.null {
+  color: var(--null);
+  font-style: italic;
+}
+.grid-more {
+  padding: 8px 12px;
+  background: var(--warn-note);
+  font-size: 12.5px;
+}

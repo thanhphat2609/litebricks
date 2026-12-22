@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Run the demo through the REST API and check the result (stdlib only). Used by CI; also a good test before a live demo.
-It does what docs/DEMO.md does by hand: an admin creates the connections, and the user "demo" does everything else in notebooks.
+"""Run the demo through the REST API and check the result (stdlib only). Used by CI; also a good test before a live
+demo. It does what docs/getting-started/demo.md does by hand: an admin creates the connections, and the user "demo" does
+everything else in notebooks.
 
-  python verify.py run --token lbt_...        # the admin token; needs LiteBricks and the three example databases running
-  options: --url http://127.0.0.1:8000, --mysql-pass, --pg-pass, --mssql-pass (defaults match .env.example)
+  python verify.py run --token lbt_...        # the admin token; needs LiteBricks and the three example databases
+  running options: --url http://127.0.0.1:8000, --mysql-pass, --pg-pass, --mssql-pass (defaults match .env.example)
 """
+
 from __future__ import annotations
 
 import argparse
@@ -13,6 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from contextlib import suppress
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -24,16 +27,28 @@ UC = "/api/2.1/unity-catalog"
 SOURCES = [
     ("shop_mysql", "mysql", {"host": "mysql", "port": 3306, "database": "shop", "user": "lb"}, "mysql"),
     ("crm_postgres", "postgres", {"host": "postgres", "port": 5432, "database": "crm", "user": "lb"}, "pg"),
-    ("erp_sqlserver", "sqlserver", {"host": "sqlserver", "port": 1433, "database": "erp", "user": "lb",
-                                    "trust_server_certificate": True}, "mssql"),
+    (
+        "erp_sqlserver",
+        "sqlserver",
+        {"host": "sqlserver", "port": 1433, "database": "erp", "user": "lb", "trust_server_certificate": True},
+        "mssql",
+    ),
 ]
 EXPECT = {  # exact row counts (the source data is deterministic)
-    "raw.orders": 5000, "raw.customers": 400, "raw.products": 40,
-    "silver.orders": 5000, "silver.customers": 300, "silver.products": 37,
+    "raw.orders": 5000,
+    "raw.customers": 400,
+    "raw.products": 40,
+    "silver.orders": 5000,
+    "silver.customers": 300,
+    "silver.products": 37,
 }
-TASKS = {   # notebook -> the notebooks that must finish first
-    "load_orders": [], "load_customers": [], "load_products": [],
-    "clean_orders": ["load_orders"], "clean_customers": ["load_customers"], "clean_products": ["load_products"],
+TASKS = {  # notebook -> the notebooks that must finish first
+    "load_orders": [],
+    "load_customers": [],
+    "load_products": [],
+    "clean_orders": ["load_orders"],
+    "clean_customers": ["load_customers"],
+    "clean_products": ["load_products"],
     "gold_daily_sales": ["clean_orders", "clean_products"],
     "gold_revenue_by_country": ["clean_orders", "clean_customers", "clean_products"],
 }
@@ -66,7 +81,12 @@ def user_api(admin: Api) -> Api:
     """The user "demo" (created when missing), with their own database."""
     if USER not in {x["name"] for x in admin.call("GET", "/api/2.0/principals")["principals"]}:
         admin.call("POST", "/api/2.0/users", {"name": USER})
-    api = Api(admin.url, admin.call("POST", "/api/2.0/tokens", {"user": USER, "comment": "verify.py", "lifetime_seconds": 3600})["token"])
+    api = Api(
+        admin.url,
+        admin.call("POST", "/api/2.0/tokens", {"user": USER, "comment": "verify.py", "lifetime_seconds": 3600})[
+            "token"
+        ],
+    )
     database = api.call("GET", "/api/2.0/me")["database"]
     if database != USER:
         raise SystemExit(f"the database of '{USER}' is called '{database}'; the demo notebooks expect '{USER}'")
@@ -101,12 +121,13 @@ def run(a: argparse.Namespace) -> int:
 
     print("1. connections (admin), shared with the user")
     for name, ctype, options, pw in SOURCES:
-        try:
+        with suppress(SystemExit):
             admin.call("DELETE", f"{UC}/connections/{name}")
-        except SystemExit:
-            pass
-        admin.call("POST", f"{UC}/connections",
-                 {"name": name, "connection_type": ctype, "options": options, "password": passwords[pw]})
+        admin.call(
+            "POST",
+            f"{UC}/connections",
+            {"name": name, "connection_type": ctype, "options": options, "password": passwords[pw]},
+        )
         res = admin.call("POST", f"{UC}/connections/{name}/test")
         print(f"   {name:14} {ctype:10} {'OK' if res.get('ok') else 'FAILED: ' + str(res.get('message'))}")
         if not res.get("ok"):
@@ -125,12 +146,18 @@ def run(a: argparse.Namespace) -> int:
         return 1
 
     print("3. job")
-    for j in api.call("GET", "/api/2.1/jobs")["jobs"]:          # start clean: a job from an earlier run of this script
+    for j in api.call("GET", "/api/2.1/jobs")["jobs"]:  # start clean: a job from an earlier run of this script
         if j["name"] == "lakehouse_demo":
             api.call("DELETE", f"/api/2.1/jobs/{j['id']}")
-    jid = api.call("POST", "/api/2.1/jobs", {"name": "lakehouse_demo",
-        "schedule": {"cron": "0 2 * * *", "timezone": "UTC", "paused": True}, "tasks": [
-        {"task_key": n, "file_path": f"{HOME}/{n}.nb.py", "depends_on": d} for n, d in TASKS.items()]})["id"]
+    jid = api.call(
+        "POST",
+        "/api/2.1/jobs",
+        {
+            "name": "lakehouse_demo",
+            "schedule": {"cron": "0 2 * * *", "timezone": "UTC", "paused": True},
+            "tasks": [{"task_key": n, "file_path": f"{HOME}/{n}.nb.py", "depends_on": d} for n, d in TASKS.items()],
+        },
+    )["id"]
 
     print("4. run", end=" ", flush=True)
     rid = api.call("POST", f"/api/2.1/jobs/{jid}/run-now", {"parameters": {}})["id"]
@@ -171,16 +198,27 @@ def run(a: argparse.Namespace) -> int:
     if a_total != b_total:
         failures.append("gold totals")
     print("6. lineage of the run (Admin > Lineage)")
-    lin = {t["task_key"]: t for t in admin.call("GET", f"/api/2.0/lineage/runs?job_id={jid}&limit=1")["runs"][0]["tasks"]}
-    want = {"load_orders": (["connection:shop_mysql", "volume:demo.raw.files"], ["demo.raw.orders", "volume:demo.raw.files"]),
-            "load_customers": (["connection:crm_postgres"], ["demo.raw.customers"]),
-            "load_products": (["connection:erp_sqlserver"], ["demo.raw.products"]),
-            "clean_orders": (["demo.raw.orders"], ["demo.silver.orders"]),
-            "clean_customers": (["demo.raw.customers"], ["demo.silver.customers"]),
-            "gold_daily_sales": (["demo.silver.orders", "demo.silver.products"], ["demo.gold.daily_sales"])}
+    lin = {
+        t["task_key"]: t for t in admin.call("GET", f"/api/2.0/lineage/runs?job_id={jid}&limit=1")["runs"][0]["tasks"]
+    }
+    want = {
+        "load_orders": (
+            ["connection:shop_mysql", "volume:demo.raw.files"],
+            ["demo.raw.orders", "volume:demo.raw.files"],
+        ),
+        "load_customers": (["connection:crm_postgres"], ["demo.raw.customers"]),
+        "load_products": (["connection:erp_sqlserver"], ["demo.raw.products"]),
+        "clean_orders": (["demo.raw.orders"], ["demo.silver.orders"]),
+        "clean_customers": (["demo.raw.customers"], ["demo.silver.customers"]),
+        "gold_daily_sales": (["demo.silver.orders", "demo.silver.products"], ["demo.gold.daily_sales"]),
+    }
     for key, (reads, writes) in want.items():
         t = lin.get(key, {})
-        ok = (sorted(t.get("reads", [])), sorted(t.get("writes", []))) == (reads, writes) and bool(t.get("host")) and bool(t.get("script_sha"))
+        ok = (
+            (sorted(t.get("reads", [])), sorted(t.get("writes", []))) == (reads, writes)
+            and bool(t.get("host"))
+            and bool(t.get("script_sha"))
+        )
         print(f"   {key:26} {'ok' if ok else 'MISMATCH ' + str((t.get('reads'), t.get('writes')))}")
         if not ok:
             failures.append(f"lineage {key}")

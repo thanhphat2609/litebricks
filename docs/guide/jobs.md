@@ -1,0 +1,43 @@
+# Jobs
+
+A job runs notebooks in the order you draw. **Jobs > Create job**, add tasks, choose a notebook for each and tick what it runs after.
+Tasks that do not wait for each other run at the same time. Everything is set in the page: schedule, parameters, and per task the queue, retries and timeout.
+
+![A job: its graph, schedule and runs](../images/ui-job.png)
+
+- **Run page:** the graph with status, engines and data checks, and a log of every cell with its result.
+- **Repair run** runs only the failed and skipped tasks of a run again, with the same parameters.
+- **Run with parameters:** change `run_date` to load an old day again.
+- **Lineage** (Catalog > a table > Lineage) shows which notebook and cell wrote a table.
+- Notebooks pass data to each other through **tables**, not memory: each task is its own process.
+- A job runs **as its owner**, with the owner's permissions.
+
+![A run with its graph and log](../images/ui-run.png)
+
+## Queues
+
+Each task waits in a **queue** (`etl` by default, `heavy` for big ones; choose it per task) until a worker of that queue has a free slot.
+Runs over the job's *max concurrent runs* wait their turn. If a worker dies, its task is queued again after 30 seconds, so **writes must be safe to repeat**
+(replace or `MERGE`, not only append). Open notebooks use their own queue, `interactive`. **Compute** shows the queues and workers.
+Limits are in [Settings](../operations/settings.md).
+
+## Older way: YAML pipelines
+
+These keep working for existing jobs but get no new features. A YAML file in the workspace is the source of truth for its job:
+
+```yaml
+name: daily_orders
+schedule: {cron: "0 2 * * *", timezone: UTC, paused: true}
+tasks:
+  - key: load
+    file: Users/<you>/etl/orders.py
+  - key: report
+    file: Users/<you>/etl/report.py
+    depends_on: [load]
+    retries: 1
+```
+
+In the Workspace press **Validate**, then **Sync as job** (API: `POST /api/2.1/jobs/yaml/validate` and `/yaml/sync`). Unknown keys are errors, one file maps to one job,
+and a job made from YAML is changed in its file, not in the page. `GET /api/2.1/jobs/{id}/yaml` gives an existing job as YAML.
+
+Plain `.py` files can also be tasks. They use the `litebricks` library (`import litebricks as lb`; `lb.sql`, `lb.table`, `lb.read_sql`), which also gets no new features.

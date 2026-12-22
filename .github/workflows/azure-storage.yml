@@ -20,8 +20,10 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -e ".[dev]"
+          cache-dependency-path: apps/api/pyproject.toml
+      - run: pip install -e "apps/api[dev]"
       - name: Storage tests on a real account
+        working-directory: apps/api
         env:
           LITEBRICKS_TEST_AZURE: "1"
           AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_TEST_CONNECTION_STRING }}
