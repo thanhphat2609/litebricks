@@ -101,6 +101,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; } .row.end { justify-content: flex-end; margin-top: 16px; } .row.wrap { flex-wrap: wrap; align-items: flex-end; } .row.between { justify-content: space-between; }
 .sep { width: 1px; height: 24px; background: var(--line); margin: 0 8px; }
 .field { display: flex; flex-direction: column; gap: 3px; margin: 8px 0; font-size: 12.5px; color: var(--muted); } .field input, .field select { color: var(--text); font-size: 14px; }
+.field input:not([type=checkbox]), .field select { height: 34px; box-sizing: border-box; } .field .checks { min-height: 34px; align-items: center; }
 .field.sm { width: 120px; } .field.sm input { width: 100%; }
 .check { display: flex; gap: 6px; align-items: center; margin: 6px 0; } .checks { display: flex; flex-wrap: wrap; gap: 4px 14px; } .checks label { display: flex; gap: 5px; align-items: center; font-size: 13px; color: var(--text); }
 label.inline { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; }

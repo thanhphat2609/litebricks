@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, Job, Me, Run, TaskDef, WsObject } from '../api'
+import { api, Job, Me, QueueInfo, Run, TaskDef, WsObject } from '../api'
 import { Badge, Confirm, Empty, errMsg, ErrorBox, fmtDuration, fmtTime, KeyValues, Modal, Spinner, useAsync } from '../components/ui'
 import Icon from '../components/Icon'
 
@@ -68,10 +68,11 @@ export function JobsPage({ me }: { me: Me }) {
 }
 
 // ================================================================ editor
-const blankTask = (n: number): TaskDef => ({ task_key: `task_${n}`, file_path: '', parameters: {}, depends_on: [], max_retries: 0, retry_delay_seconds: 0, timeout_seconds: null })
+const blankTask = (n: number): TaskDef => ({ task_key: `task_${n}`, file_path: '', parameters: {}, depends_on: [], max_retries: 0, retry_delay_seconds: 0, timeout_seconds: null, queue: '' })
 
 function JobEditor({ me, job, onClose, onSaved }: { me: Me; job: Job | null; onClose: () => void; onSaved: (id: string) => void }) {
   const files = useAsync(() => listPyFiles(me), [me.name])
+  const compute = useAsync(() => api.get<{ queues: QueueInfo[]; default_queue: string }>('/api/2.0/compute'), [])
   const [name, setName] = useState(job?.name ?? '')
   const [description, setDescription] = useState(job?.description ?? '')
   const [tasks, setTasks] = useState<TaskDef[]>(job?.tasks.length ? job.tasks : [blankTask(1)])
@@ -128,6 +129,10 @@ function JobEditor({ me, job, onClose, onSaved }: { me: Me; job: Job | null; onC
             {tasks.length > 1 && <button className="icon-btn danger-text" title="Remove task" onClick={() => removeTask(i)}><Icon name="trash" size={16} /></button>}
           </div>
           <div className="row wrap">
+            <label className="field sm">Queue
+              <select value={t.queue || compute.data?.default_queue || ''} onChange={(e) => patch(i, { queue: e.target.value })}>
+                {(compute.data?.queues ?? []).map((q) => <option key={q.name}>{q.name}</option>)}
+              </select></label>
             <label className="field sm">Retries<input type="number" min={0} max={10} value={t.max_retries} onChange={(e) => patch(i, { max_retries: Number(e.target.value) })} /></label>
             <label className="field sm">Retry delay (s)<input type="number" min={0} value={t.retry_delay_seconds} onChange={(e) => patch(i, { retry_delay_seconds: Number(e.target.value) })} /></label>
             <label className="field sm">Timeout (s)<input type="number" min={1} value={t.timeout_seconds ?? ''} placeholder="none" onChange={(e) => patch(i, { timeout_seconds: e.target.value ? Number(e.target.value) : null })} /></label>
@@ -233,8 +238,8 @@ export function JobDetailPage({ me }: { me: Me }) {
           ['Max concurrent runs', j.max_concurrent_runs], ['Created', fmtTime(j.created_at)],
           ['Defined by', j.yaml_path ? <><Link to={`/workspace`}><code>{j.yaml_path}</code></Link> <small>version {j.yaml_sha}</small></> : 'the UI (Export YAML to move it into a file)']]} />
         <h3>Tasks</h3>
-        <table className="plain"><thead><tr><th>Key</th><th>File</th><th>Depends on</th><th>Retries</th><th>Timeout</th></tr></thead><tbody>
-          {j.tasks.map((t) => <tr key={t.task_key}><td>{t.task_key}</td><td><code>{t.file_path}</code></td><td>{t.depends_on.join(', ') || '—'}</td><td>{t.max_retries}</td><td>{t.timeout_seconds ? `${t.timeout_seconds}s` : '—'}</td></tr>)}
+        <table className="plain"><thead><tr><th>Key</th><th>File</th><th>Depends on</th><th>Queue</th><th>Retries</th><th>Timeout</th></tr></thead><tbody>
+          {j.tasks.map((t) => <tr key={t.task_key}><td>{t.task_key}</td><td><code>{t.file_path}</code></td><td>{t.depends_on.join(', ') || '—'}</td><td>{t.queue}</td><td>{t.max_retries}</td><td>{t.timeout_seconds ? `${t.timeout_seconds}s` : '—'}</td></tr>)}
         </tbody></table>
       </>}
       <h3>Runs</h3>
@@ -296,7 +301,7 @@ export function RunDetailPage() {
     return () => clearInterval(t)
   }, [active, r === null, run.reload])
 
-  useEffect(() => { if (!task && r?.tasks.length) setTask((r.tasks.find((t) => t.status !== 'PENDING') ?? r.tasks[0]).task_key) }, [r, task])
+  useEffect(() => { if (!task && r?.tasks.length) setTask((r.tasks.find((t) => !['PENDING', 'QUEUED'].includes(t.status)) ?? r.tasks[0]).task_key) }, [r, task])
   useEffect(() => { offset.current = 0; setLog('') }, [task, rid])
   useEffect(() => {
     if (!task) return
@@ -337,6 +342,7 @@ export function RunDetailPage() {
                   <div className="row between"><strong>{k}</strong><Badge status={t.status} /></div>
                   <small>{fmtDuration(t.started_at, t.ended_at)}{t.attempt > 1 ? ` · attempt ${t.attempt}` : ''}{t.exit_code != null && t.exit_code !== 0 ? ` · exit ${t.exit_code}` : ''}</small>
                   {(deps[k] ?? []).length > 0 && <small className="muted">after {(deps[k] ?? []).join(', ')}</small>}
+                  {t.status === 'QUEUED' && !t.message && <small className="muted">waiting for a worker on queue {t.queue}</small>}
                   {t.message && <small className="muted">{t.message}</small>}
                 </div>
               )

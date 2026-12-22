@@ -14,6 +14,14 @@ ENV_STORAGE_URI = "LITEBRICKS_STORAGE_URI"
 ENV_AUTH_MODE = "LITEBRICKS_AUTH_MODE"
 ENV_ADMIN_EMAIL = "LITEBRICKS_ADMIN_EMAIL"
 ENV_EMAIL_DOMAINS = "LITEBRICKS_ALLOWED_EMAIL_DOMAINS"
+ENV_EXECUTION = "LITEBRICKS_EXECUTION"
+ENV_QUEUES = "LITEBRICKS_QUEUES"
+ENV_DUCKDB_MEMORY = "LITEBRICKS_DUCKDB_MEMORY_LIMIT"
+ENV_DUCKDB_THREADS = "LITEBRICKS_DUCKDB_THREADS"
+ENV_PARALLEL_TASKS = "LITEBRICKS_MAX_PARALLEL_TASKS"
+ENV_LEASE_SECONDS = "LITEBRICKS_LEASE_SECONDS"
+_QUEUE_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
+_MEMORY_RE = re.compile(r"^\d+(\.\d+)?\s*([KMGT]i?B|B)$", re.IGNORECASE)
 _IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]{0,127}$")
 
 
@@ -42,7 +50,10 @@ class Settings:
     duckdb_threads: int = 4
     duckdb_memory_limit: str = "2GB"
     max_result_rows: int = 10_000
-    max_parallel_runs: int = 4
+    execution: str = "local"         # "local": the server also runs tasks; "queue": only `litebricks worker` processes do
+    queues: tuple = ("etl", "heavy")  # the first one is the default
+    max_parallel_tasks: int = 4      # tasks at the same time in the server's own worker
+    lease_seconds: float = 30.0      # a worker silent for this long is dead and its tasks are queued again
     query_timeout_seconds: int = 300
     auth_disabled: bool = False
     storage_uri: str | None = None   # az://container[/prefix] for Delta table data; None = local disk under <home>/catalogs
@@ -54,6 +65,10 @@ class Settings:
     def storage(self):
         from .storage import Storage
         return Storage(self)
+
+    @property
+    def default_queue(self) -> str:
+        return self.queues[0]
 
     @property
     def metastore_path(self) -> Path:
@@ -80,6 +95,42 @@ class Settings:
             d.mkdir(parents=True, exist_ok=True)
 
 
+def _number(name: str, kind: type, minimum: float):
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return None
+    try:
+        value = kind(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a number, got '{raw}'") from None
+    if not value >= minimum:
+        raise ValueError(f"{name} must be at least {minimum}, got '{raw}'")
+    return value
+
+
+def _engine_settings(overrides: dict) -> None:
+    """Limits, queues and where tasks run, from the environment. Only sets what the environment gives."""
+    env = os.environ
+    found = {
+        "execution": (env.get(ENV_EXECUTION) or "").strip().lower() or None,
+        "queues": tuple(dict.fromkeys(q.strip() for q in (env.get(ENV_QUEUES) or "").split(",") if q.strip())) or None,
+        "duckdb_memory_limit": (env.get(ENV_DUCKDB_MEMORY) or "").strip() or None,
+        "duckdb_threads": _number(ENV_DUCKDB_THREADS, int, 1),
+        "max_parallel_tasks": _number(ENV_PARALLEL_TASKS, int, 1),
+        "lease_seconds": _number(ENV_LEASE_SECONDS, float, 1),
+    }
+    for key, value in found.items():
+        if value is not None:
+            overrides.setdefault(key, value)
+    if overrides.get("execution", "local") not in ("local", "queue"):
+        raise ValueError(f"{ENV_EXECUTION} must be 'local' or 'queue', got '{overrides['execution']}'")
+    for q in overrides.get("queues", ()):
+        if not _QUEUE_RE.match(q):
+            raise ValueError(f"{ENV_QUEUES}: invalid queue name '{q}' (lower-case letters, digits and '-')")
+    if not _MEMORY_RE.match(overrides.get("duckdb_memory_limit", "2GB")):
+        raise ValueError(f"{ENV_DUCKDB_MEMORY} must look like 2GB or 800MB, got '{overrides['duckdb_memory_limit']}'")
+
+
 def load_settings(home: str | os.PathLike | None = None, **overrides) -> Settings:
     """Resolve settings. Priority: explicit arg > $LITEBRICKS_HOME > ./lb_data."""
     root = Path(home or os.environ.get(ENV_HOME) or "lb_data").expanduser().resolve()
@@ -90,6 +141,7 @@ def load_settings(home: str | os.PathLike | None = None, **overrides) -> Setting
         d.strip().lower() for d in (os.environ.get(ENV_EMAIL_DOMAINS) or "gmail.com").split(",") if d.strip()))
     if overrides["auth_mode"] not in ("token", "email"):
         raise ValueError(f"{ENV_AUTH_MODE} must be 'token' or 'email', got '{overrides['auth_mode']}'")
+    _engine_settings(overrides)
     s = Settings(home=root, **overrides)
     s.ensure_dirs()
     return s

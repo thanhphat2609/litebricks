@@ -43,7 +43,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
 // ---------------------------------------------------------------- small components
 export function Badge({ status }: { status: string }) {
   const cls = ({
-    SUCCESS: 'ok', FINISHED: 'ok', RUNNING: 'run', PENDING: 'pend', FAILED: 'bad', TIMED_OUT: 'bad',
+    SUCCESS: 'ok', FINISHED: 'ok', RUNNING: 'run', PENDING: 'pend', QUEUED: 'pend', FAILED: 'bad', TIMED_OUT: 'bad',
     CANCELED: 'warn', SKIPPED: 'muted', MANAGED: 'muted', EXTERNAL: 'muted', VIEW: 'run',
   } as Record<string, string>)[status] ?? 'muted'
   return <span className={`badge ${cls}`}>{status.replace('_', ' ')}</span>

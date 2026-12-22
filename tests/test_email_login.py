@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from litebricks.api.app import create_app
-from litebricks.catalog.accounts import NameTaken, RateLimited, canonical_email, slugify_name
+from litebricks.catalog.accounts import NameTaken, canonical_email, slugify_name
 from litebricks.errors import BadRequest, NotFound
 from litebricks.runtime import Runtime
 

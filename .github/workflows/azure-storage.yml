@@ -1,0 +1,30 @@
+# Started by hand: the storage tests against a REAL Azure storage account instead of the Azurite emulator.
+#
+# Needs the secret AZURE_TEST_CONNECTION_STRING: use a separate, empty storage account made for tests, never the demo's.
+# The tests write to the container "litebricks-test" (create it first) and remove their blobs again.
+name: azure-storage
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - name: Storage tests on a real account
+        env:
+          LITEBRICKS_TEST_AZURE: "1"
+          AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_TEST_CONNECTION_STRING }}
+        run: |
+          [ -n "$AZURE_STORAGE_CONNECTION_STRING" ] || { echo "::error::Add the secret AZURE_TEST_CONNECTION_STRING first"; exit 1; }
+          python -m pytest -o addopts="" -q tests/test_storage.py

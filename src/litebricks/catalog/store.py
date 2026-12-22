@@ -178,7 +178,11 @@ class Metastore:
             have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             for col, decl in columns.items():
                 if col not in have:
-                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+                    try:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+                    except sqlite3.OperationalError as e:
+                        if "duplicate column" not in str(e):    # the server and a worker may start at the same moment
+                            raise
         finally:
             conn.close()
 

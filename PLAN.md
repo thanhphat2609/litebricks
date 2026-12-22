@@ -1,6 +1,6 @@
 # LiteBricks — a lightweight Databricks-style lakehouse
 
-A single-node, single-process (today, v0.2.0; scale-out is designed in P11) "Databricks lite": same mental model and UI layout as Databricks
+A single-node, one server plus queue workers (several VMs are designed in P11) "Databricks lite": same mental model and UI layout as Databricks
 (Catalog Explorer, SQL Editor, Workspace, Jobs, Compute), but the engines are **DuckDB** (SQL, the
 role Trino / SQL Warehouse plays) and **Polars** (DataFrames, the role Spark plays). No JVM, no cluster.
 
@@ -248,10 +248,10 @@ Nothing in this section is built yet, except where it says **exists**.
 | User workspace | `Users/<name>/` created at sign-in, stored in blob, closed to other non-admins | nothing for code |
 | User database | users can own a catalog; "a database is a catalog" is the P11a design | a new user has **no privileges**, so they cannot create one; nothing creates it for them |
 | Sign-in | email, unverified demo mode; access tokens | Google Sign-In |
-| Jobs | DAG, retries, cron, cancel, logs, YAML sync | queues and workers (`litebricks worker`), enforced limits, waiting instead of a conflict error |
+| Jobs | DAG, retries, cron, cancel, logs, YAML sync, **queues and workers (M1)** | notebooks as tasks, repair run |
 | Notebooks | none, only `.py` files using the `litebricks` SDK | everything |
 | Loading data | `lb.read_sql` from MySQL, PostgreSQL, SQL Server | the same from a SQL cell, and `COPY ... TO` a volume |
-| CI | backend suite (twice, once on Azurite), UI build, Docker end-to-end demo | lint, browser tests, a worker test |
+| CI | backend suite (twice, once on Azurite), UI build, Docker end-to-end demo | browser tests |
 | CD | none | deploy to the Azure VM, as in `data-platform-dbtcore-ui` |
 
 ### Notebook design
@@ -317,13 +317,18 @@ load_customers ──┘
 - Workers claim tasks from a table, send heartbeats, and only take what fits their CPU and RAM. A dead worker's task is requeued.
 - **The queue table lives in the existing SQLite metastore.** On one VM this avoids an extra service. Postgres is needed only when workers run
   on other VMs, so it moves to "Later" together with them.
+- How it works (M1): `jobs/queue.py` holds the states and the rules, `jobs/worker.py` runs tasks. A worker holds a *lease* on its task; when its
+  heartbeats stop for 30 s, the task is queued again without using up a retry (3 dead workers in a row fail it). A run that is over the job's
+  `max_concurrent_runs` waits instead of failing. A scheduled job keeps at most one waiting run.
+- Without Docker the server runs tasks itself (`LITEBRICKS_EXECUTION=local`), with the same code. Compose uses `queue` and separate worker containers.
+- `interactive` arrives with notebooks (M3).
 - A requeued task can run twice, so writes must be safe to repeat: replace or `MERGE`, not a blind append.
 
 ### Milestones
 
 | # | Milestone | Done when |
 |---|---|---|
-| **M1** | **Queues and workers on one VM.** `litebricks worker`, routing, limits read from settings, waiting runs, requeue | 50 runs submitted at once all finish; killing a worker loses none |
+| **M1** (built) | **Queues and workers on one VM.** `litebricks worker`, routing, limits read from settings, waiting runs, requeue | 50 runs submitted at once all finish; killing a worker loses none |
 | **M2** | **My workspace, my database.** First sign-in creates the code folder **and** a catalog named after the user, with `raw`, `silver`, `gold`; sharing with `GRANT`; "My data" in the UI | a new user signs in and creates a table with no admin step; a second user cannot see it until it is shared |
 | **M3** | **Notebooks.** DuckDB and Polars cells, engine badges, shared results, SQL cells on a connection, `COPY` to a volume, `MERGE` | the demo's load from three databases and raw -> silver -> gold runs in notebooks, with no YAML and no `litebricks` import |
 | **M4** | **Notebook jobs.** Notebook -> notebook graph in the UI, schedule, queue per task, parameters, repair run, data checks, lineage per cell | the nightly demo job is created only by clicking in the UI; after one notebook fails, repair reruns only it and what follows |
@@ -339,9 +344,9 @@ Until M5, notebooks run with the server's file access, so only trusted people ma
 | When | What runs |
 |---|---|
 | Every pull request (**exists**) | backend tests, the same suite on Azurite, UI build, Docker end-to-end demo |
-| Added in M1 | lint, and a worker-crash test |
+| Every pull request (**added in M1**) | lint, 50 runs at once with a worker killed in the middle, and a killed worker container |
 | Added in M2 and M3 | browser tests: sign in, open my database, run a notebook |
-| Added in M1, started by hand | storage tests against a **real** Azure account, so M7 brings no surprises |
+| Started by hand (**added in M1**) | `azure-storage.yml`: storage tests against a **real** Azure account; needs the secret `AZURE_TEST_CONNECTION_STRING`, not run yet |
 | Added in M7 | the deploy workflow below |
 
 #### CD: the same way as `data-platform-dbtcore-ui`

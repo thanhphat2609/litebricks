@@ -16,6 +16,39 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
+def _worker(args) -> int:
+    import logging
+    import signal
+    import threading
+
+    from .config import load_settings
+    from .jobs.worker import Worker
+    from .runtime import Runtime
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("azure").setLevel(logging.WARNING)     # otherwise it logs every blob request
+    settings = load_settings(args.home, execution="queue")
+    queues = args.queue or list(settings.queues)
+    unknown = [q for q in queues if q not in settings.queues]
+    if unknown or args.concurrency < 1:
+        print(f"Unknown queue: {', '.join(unknown)} (LITEBRICKS_QUEUES is {', '.join(settings.queues)})" if unknown
+              else "--concurrency must be 1 or more", file=sys.stderr)
+        return 2
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    rt = Runtime(settings)
+    worker = Worker(rt, queues, args.concurrency)
+    worker.start()
+    print(f"LiteBricks worker {worker.id}: queues {', '.join(queues)}, {args.concurrency} task(s) at a time", flush=True)
+    while not stop.wait(1):
+        pass
+    print("Stopping: running tasks go back to the queue", flush=True)
+    worker.stop()
+    rt.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="litebricks", description="LiteBricks lakehouse")
     parser.add_argument("--version", action="version", version=f"litebricks {__version__}")
@@ -28,6 +61,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--no-auth", action="store_true",
                    help="skip login and act as admin (only allowed on a loopback host)")
     s.add_argument("--no-scheduler", action="store_true", help="do not fire cron schedules")
+
+    w = sub.add_parser("worker", help="run queued tasks (use with LITEBRICKS_EXECUTION=queue on the server)")
+    w.add_argument("--queue", action="append", metavar="NAME", help="queue to take tasks from; repeat for several (default: all)")
+    w.add_argument("--concurrency", type=int, default=1, help="tasks at the same time (default 1)")
 
     t = sub.add_parser("token", help="mint a personal access token (needs access to the data directory)")
     t.add_argument("--user", default="admin")
@@ -59,6 +96,9 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             rt.close()
         return 0
+
+    if args.command == "worker":
+        return _worker(args)
 
     if args.command == "serve":
         if args.no_auth and not _is_loopback(args.host):

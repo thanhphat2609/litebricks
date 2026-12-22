@@ -193,7 +193,6 @@ def test_azure_job_script_and_log_live_in_blob(az_rt):
 def test_azure_volume_files_in_blob(az_rt):
     rt, p = az_rt, az_rt.principal("admin")
     rt.catalog.create_volume(p, "main.default.raw")
-    vol = rt.catalog.get_volume(p, "main.default.raw") if hasattr(rt.catalog, "get_volume") else None
     f = rt.catalog.resolve_volume_path(p, "/Volumes/main/default/raw/a.csv", write=True)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text("id,v\n1,a\n2,b\n")

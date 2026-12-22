@@ -1,7 +1,7 @@
 # Multi-VM setup: one master, many worker VMs
 
 > **Status: design + deployment files only.** The pieces this relies on (Postgres metastore, queue table, `litebricks worker`,
-> object-storage tables) are the planned **P11** work in [PLAN.md](../../PLAN.md). v0.2.0 runs on one VM. Nothing here has been run.
+> object-storage tables) are the planned **P11** work in [PLAN.md](../../PLAN.md). Queues and `litebricks worker` exist for **one VM** (SQLite); several VMs still need Postgres. Nothing here has been run.
 
 **Storage (PLAN.md P11a):** object storage is **Azure Blob Storage** everywhere: a real storage account here, the Azurite emulator in non-prod (same `az://` URIs and `AZURE_STORAGE_*` variables). Managed Delta tables on blob already work in the code; the prod files below use these variables but have not been run.
 
@@ -20,7 +20,7 @@ users ──443──► MASTER VM ───────────────
                Caddy → API/UI/scheduler                │  enqueue run → task_runs(queue='heavy', status=PENDING)
                Postgres :5432 (private IP only) ◄──────┼──────────────────────────────┐
                                                        │                              │ claim / heartbeat / finish
-        WORKER VM-A: default ×3, heavy ×1  ────────────┤  (workers dial OUT to master; │ (SELECT … FOR UPDATE SKIP LOCKED)
+        WORKER VM-A: etl ×3, heavy ×1  ────────────┤  (workers dial OUT to master; │ (SELECT … FOR UPDATE SKIP LOCKED)
         WORKER VM-B: heavy ×1              ────────────┘   master never dials workers) │
                           └── all read/write Delta tables in Azure Blob ◄──────────────────────┘
 ```
@@ -29,7 +29,7 @@ Workers **connect to the master**, not the other way round, so worker VMs need n
 
 ## How a run reaches a worker
 
-1. A user submits a job run. Each task has a `compute` pool (set in the UI or the job JSON); empty means the owner's default pool, then `default`.
+1. A user submits a job run. Each task has a `compute` pool (set in the UI or the job JSON); empty means the owner's default pool, then `etl`.
 2. The master resolves the pool to a **queue name** and inserts a `PENDING` row per ready task (the DAG is still ordered by the master).
 3. Every worker polls only the queues it was started with. It claims a row atomically (`FOR UPDATE SKIP LOCKED`), marks it `RUNNING`, spawns the
    task subprocess and heartbeats every few seconds.
@@ -80,13 +80,13 @@ Install Docker, then copy `secret.key` from the master to `/etc/litebricks/secre
 cd litebricks/infrastructure/prod/multi-vm/worker
 cp .env.example .env            # LB_IMAGE (same tag as master), LB_MASTER_HOST, LITEBRICKS_METASTORE_URL (lb_worker), LITEBRICKS_STORAGE_URI, LB_SECRET_KEY_PATH
 
-# Option A: the committed docker-compose.yml. One VM runs several queues (worker-default, worker-heavy), each its own
-# container with its own CPU/RAM slice. Tune the slices in .env (LB_DEFAULT_CPUS/MEM/CONCURRENCY, LB_HEAVY_*).
+# Option A: the committed docker-compose.yml. One VM runs several queues (worker-etl, worker-heavy), each its own
+# container with its own CPU/RAM slice. Tune the slices in .env (LB_ETL_CPUS/MEM/CONCURRENCY, LB_HEAVY_*).
 docker compose up -d
 docker compose ps
 
-# Option B: let the VM size the slices itself (weights: heavy gets twice the share of default)
-python3 ../../../scripts/gen_queues.py --target worker-vm --queues default:1,heavy:2
+# Option B: let the VM size the slices itself (weights: heavy gets twice the share of etl)
+python3 ../../../scripts/gen_queues.py --target worker-vm --queues etl:1,heavy:2
 docker compose -f docker-compose.workers.generated.yml up -d
 ```
 

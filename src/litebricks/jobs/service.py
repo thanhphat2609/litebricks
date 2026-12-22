@@ -3,9 +3,9 @@
 Execution model
 ---------------
 * A *job* is a list of *tasks*; each task is one ``.py`` file under the workspace directory.
-* ``run_now`` (or the scheduler) creates a *run*; a worker thread executes it: tasks whose dependencies
-  succeeded start in parallel, a failed task makes its dependants ``SKIPPED``.
-* Every task attempt is a separate OS subprocess (the server's interpreter) with stdout/stderr appended
+* ``run_now`` (or the scheduler) submits a *run* to the queue (``queue.py``); workers (``worker.py``) execute it: tasks
+  whose dependencies succeeded run in parallel, a failed task makes its dependants ``SKIPPED``.
+* Every task attempt is a separate OS subprocess (the worker's interpreter) with stdout/stderr appended
   to ``runs/<run_id>/<task_key>.log``. Run context reaches the script through ``LITEBRICKS_*`` env vars
   and the ``litebricks`` SDK.
 * Jobs run *as the job owner*: the SDK enforces that principal's catalog privileges. A subprocess is not a
@@ -14,20 +14,15 @@ Execution model
 from __future__ import annotations
 
 import json
-import os
+import logging
 import re
 import shutil
-import signal
-import socket
-import subprocess
-import sys
 import threading
 import time
 import uuid
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
@@ -38,6 +33,8 @@ from ..config import is_within
 from ..errors import BadRequest, Conflict, NotFound, PermissionDenied
 from .pipeline import dump_pipeline, parse_pipeline
 from .pipeline import sha as pipeline_sha
+from .queue import RUN_ACTIVE, TaskQueue
+from .worker import Worker
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
@@ -96,7 +93,8 @@ CREATE TABLE IF NOT EXISTS task_runs (
 );
 """
 
-ACTIVE = ("PENDING", "RUNNING")
+log = logging.getLogger("litebricks.jobs")
+MAX_WAITING_RUNS = 200          # per job
 _KEY_RE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
 SCHEDULE_GRACE_SECONDS = 120
 MAX_LOG_CHUNK = 1_000_000
@@ -114,58 +112,53 @@ class JobService:
         self.store.register_ddl(DDL)
         self.store.ensure_columns("jobs", {"yaml_path": "TEXT", "yaml_sha": "TEXT"})
         self.store.ensure_columns("job_runs", {"yaml_path": "TEXT", "yaml_sha": "TEXT"})
+        self.store.ensure_columns("job_tasks", {"queue": "TEXT"})
         self.store.ensure_columns("task_runs", {"script_path": "TEXT", "script_sha": "TEXT", "host": "TEXT",
-                                                "worker": "TEXT", "queue": "TEXT"})
+                                                "worker": "TEXT"})
         self.store.register_ddl("CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_yaml ON jobs(yaml_path)"
                                 " WHERE yaml_path IS NOT NULL;")
-        self._pool = ThreadPoolExecutor(max_workers=max(1, self.settings.max_parallel_runs),
-                                        thread_name_prefix="lb-run")
-        self._cancel: dict[str, threading.Event] = {}
-        self._procs: dict[tuple[str, str], subprocess.Popen] = {}
+        self.queue = TaskQueue(self.store, self.settings.lease_seconds)
+        self.worker: Worker | None = None       # the worker inside this process, if any
         self._lock = threading.Lock()
-        self._sched_thread: threading.Thread | None = None
+        self._upkeep: threading.Thread | None = None
         self._stop = threading.Event()
         self._closed = False
 
     # ================================================================== lifecycle
     def start(self, scheduler: bool = True, tick_seconds: float = 10.0) -> None:
-        """Fail runs orphaned by a previous crash, then start the cron scheduler."""
-        self.recover()
-        if scheduler and self._sched_thread is None:
+        """Server start: take back tasks of dead workers, fire cron schedules, and run tasks here unless workers are separate."""
+        if self._upkeep is None:
             self._stop.clear()
-            self._sched_thread = threading.Thread(
-                target=self._scheduler_loop, args=(tick_seconds,), name="lb-scheduler", daemon=True)
-            self._sched_thread.start()
+            self._upkeep = threading.Thread(
+                target=self._upkeep_loop, args=(tick_seconds, scheduler), name="lb-upkeep", daemon=True)
+            self._upkeep.start()
+        self._ensure_worker()
+
+    def _ensure_worker(self) -> None:
+        if self.settings.execution != "local":
+            return
+        with self._lock:
+            if self.worker is None and not self._closed:
+                self.worker = Worker(self.rt, list(self.settings.queues), self.settings.max_parallel_tasks)
+                self.worker.start()
 
     def shutdown(self) -> None:
-        self._closed = True
-        self._stop.set()
+        """Tasks running in this process go back to the queue and continue after the next start."""
         with self._lock:
-            for ev in self._cancel.values():
-                ev.set()
-            procs = list(self._procs.values())
-        for proc in procs:
-            self._kill_tree(proc)
-        self._pool.shutdown(wait=True, cancel_futures=True)
-        if self._sched_thread:
-            self._sched_thread.join(timeout=5)
-            self._sched_thread = None
-
-    def recover(self) -> int:
-        now = utcnow()
-        with self.store.tx() as c:
-            c.execute("UPDATE task_runs SET status='FAILED', ended_at=?, message='Server stopped while task was running'"
-                      " WHERE status IN ('PENDING','RUNNING')", (now,))
-            n = c.execute("UPDATE job_runs SET status='FAILED', ended_at=?, message='Server stopped while run was active'"
-                          " WHERE status IN ('PENDING','RUNNING')", (now,)).rowcount
-        return n
+            self._closed = True
+        self._stop.set()
+        if self.worker:
+            self.worker.stop()
+        if self._upkeep:
+            self._upkeep.join(timeout=5)
+            self._upkeep = None
 
     # ================================================================== validation
     def _norm_task(self, raw: dict, position: int, owner: str) -> dict:
         key = str(raw.get("task_key", "")).strip()
         if not _KEY_RE.match(key):
             raise BadRequest(f"Invalid task_key '{key}': use letters, digits, '_' or '-' (max 64)")
-        path = self._check_script(str(raw.get("file_path", "")), must_exist=True, owner=owner)
+        path = self.check_script(str(raw.get("file_path", "")), must_exist=True, owner=owner)
         params = raw.get("parameters") or {}
         deps = raw.get("depends_on") or []
         if not isinstance(params, dict):
@@ -179,9 +172,12 @@ class JobService:
             raise BadRequest(f"Task '{key}': max_retries must be 0-10 and retry_delay_seconds >= 0")
         if timeout is not None and int(timeout) <= 0:
             raise BadRequest(f"Task '{key}': timeout_seconds must be positive")
+        queue = str(raw.get("queue") or self.settings.default_queue)
+        if queue not in self.settings.queues:
+            raise BadRequest(f"Task '{key}': unknown queue '{queue}'; choose one of {', '.join(self.settings.queues)}")
         return {"task_key": key, "file_path": path, "parameters": params, "depends_on": list(dict.fromkeys(deps)),
                 "max_retries": retries, "retry_delay_seconds": delay,
-                "timeout_seconds": int(timeout) if timeout is not None else None, "position": position}
+                "timeout_seconds": int(timeout) if timeout is not None else None, "position": position, "queue": queue}
 
     def _check_owner_path(self, owner: str, rel: str) -> None:
         """Scripts run with the owner's privileges, so only the owner may be able to edit them.
@@ -195,7 +191,7 @@ class JobService:
         elif not self.rt.catalog.get_principal(owner).is_admin:
             raise PermissionDenied(f"Jobs owned by '{owner}' can only run files from 'Users/{owner}/'")
 
-    def _check_script(self, file_path: str, must_exist: bool, owner: str) -> str:
+    def check_script(self, file_path: str, must_exist: bool, owner: str) -> str:
         rel = file_path.replace("\\", "/").strip().lstrip("/")
         if not rel or not rel.lower().endswith(".py"):
             raise BadRequest(f"Task file must be a .py file in the workspace (got '{file_path}')")
@@ -273,9 +269,9 @@ class JobService:
     def _insert_tasks(self, c, jid: str, tasks: list[dict]) -> None:
         c.executemany(
             "INSERT INTO job_tasks(job_id, task_key, file_path, parameters, depends_on, max_retries,"
-            " retry_delay_seconds, timeout_seconds, position) VALUES (?,?,?,?,?,?,?,?,?)",
+            " retry_delay_seconds, timeout_seconds, position, queue) VALUES (?,?,?,?,?,?,?,?,?,?)",
             [(jid, t["task_key"], t["file_path"], json.dumps(t["parameters"]), json.dumps(t["depends_on"]),
-              t["max_retries"], t["retry_delay_seconds"], t["timeout_seconds"], t["position"]) for t in tasks])
+              t["max_retries"], t["retry_delay_seconds"], t["timeout_seconds"], t["position"], t["queue"]) for t in tasks])
 
     def _job(self, jid: str) -> dict:
         row = self.store.query_one("SELECT * FROM jobs WHERE id=?", (jid,))
@@ -292,7 +288,8 @@ class JobService:
             "tasks": [{"task_key": t["task_key"], "file_path": t["file_path"],
                        "parameters": _loads(t["parameters"], {}), "depends_on": _loads(t["depends_on"], []),
                        "max_retries": t["max_retries"], "retry_delay_seconds": t["retry_delay_seconds"],
-                       "timeout_seconds": t["timeout_seconds"]} for t in tasks],
+                       "timeout_seconds": t["timeout_seconds"],
+                       "queue": t["queue"] or self.settings.default_queue} for t in tasks],
         }
 
     def _manageable(self, p: Principal, jid: str) -> dict:
@@ -397,28 +394,20 @@ class JobService:
         if parameters is not None and not isinstance(parameters, dict):
             raise BadRequest("parameters must be an object")
         for t in job["tasks"]:  # fail fast if a file disappeared
-            self._check_script(t["file_path"], must_exist=True, owner=job["owner"])
-        active = self.store.query_one(
-            "SELECT COUNT(*) n FROM job_runs WHERE job_id=? AND status IN ('PENDING','RUNNING')", (jid,))["n"]
-        if active >= job["max_concurrent_runs"]:
-            raise Conflict(f"Job already has {active} active run(s) (max_concurrent_runs={job['max_concurrent_runs']})")
-        rid, now = uuid.uuid4().hex[:16], utcnow()
+            self.check_script(t["file_path"], must_exist=True, owner=job["owner"])
+        waiting = self.store.query_one("SELECT COUNT(*) n FROM job_runs WHERE job_id=? AND status='PENDING'", (jid,))["n"]
+        if waiting >= MAX_WAITING_RUNS:
+            raise Conflict(f"Job already has {waiting} runs waiting to start")
+        rid = uuid.uuid4().hex[:16]
         try:
-            with self.store.tx() as c:
-                c.execute("INSERT INTO job_runs(id, job_id, status, trigger, run_as, parameters, scheduled_for,"
-                          " created_at, yaml_path, yaml_sha) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                          (rid, jid, "PENDING", trigger, job["owner"], json.dumps(parameters or {}), scheduled_for, now,
-                           job["yaml_path"], job["yaml_sha"]))
-                c.executemany("INSERT INTO task_runs(run_id, task_key, status) VALUES (?,?,'PENDING')",
-                              [(rid, t["task_key"]) for t in job["tasks"]])
+            self.queue.submit(rid, job, trigger, parameters or {}, scheduled_for)
         except Exception as e:
             if "UNIQUE" in str(e):
                 raise Conflict("This scheduled run was already created") from None
             raise
-        ev = threading.Event()
-        with self._lock:
-            self._cancel[rid] = ev
-        self._pool.submit(self._execute_run, rid)
+        self._ensure_worker()
+        if self.worker:
+            self.worker.wake()
         self.store.audit(p.name, "RUN_JOB", jid, detail={"run_id": rid, "trigger": trigger})
         return self.get_run(p, rid) if trigger == "MANUAL" else self._run(rid)
 
@@ -428,9 +417,10 @@ class JobService:
         if row is None:
             raise NotFound(f"Run '{rid}' does not exist")
         tasks = self.store.query("SELECT * FROM task_runs WHERE run_id=?", (rid,))
-        order = {t["task_key"]: t["position"] for t in self.store.query(
-            "SELECT task_key, position FROM job_tasks WHERE job_id=?", (row["job_id"],))}
         d = dict(row)
+        definition = _loads(d.pop("definition"), {"tasks": []})
+        order = {t["task_key"]: i for i, t in enumerate(definition["tasks"])}
+        d["cancel_requested"] = bool(d["cancel_requested"])
         d["parameters"] = _loads(d["parameters"], {})
         d["tasks"] = sorted(({k: t[k] for k in ("task_key", "status", "attempt", "started_at", "ended_at",
                                                  "exit_code", "message", "script_path", "script_sha", "host",
@@ -463,13 +453,9 @@ class JobService:
 
     def cancel_run(self, p: Principal, rid: str) -> dict:
         run = self.get_run(p, rid)
-        if run["status"] not in ACTIVE:
+        if run["status"] not in RUN_ACTIVE:
             raise Conflict(f"Run is already {run['status']}")
-        with self._lock:
-            ev = self._cancel.get(rid)
-        if ev is None:
-            raise Conflict("Run is not active in this server process")
-        ev.set()
+        self.queue.cancel(rid)
         self.store.audit(p.name, "CANCEL_RUN", rid)
         return self._run(rid)
 
@@ -478,7 +464,7 @@ class JobService:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             run = self._run(rid)
-            if run["status"] not in ACTIVE:
+            if run["status"] not in RUN_ACTIVE:
                 return run
             time.sleep(0.1)
         raise TimeoutError(f"Run {rid} still active after {timeout}s")
@@ -505,125 +491,6 @@ class JobService:
             chunk = data[offset:offset + MAX_LOG_CHUNK]
         return {"offset": offset + len(chunk), "text": chunk.decode("utf-8", errors="replace"), "size": size}
 
-    # ================================================================== execution
-    def _execute_run(self, rid: str) -> None:
-        ev = self._cancel[rid]
-        try:
-            run = self._run(rid)
-            job = self._job(run["job_id"])
-            if ev.is_set() or self._closed:
-                self._finish_run(rid, "CANCELED", "Canceled before start")
-                for t in job["tasks"]:
-                    self._set_task(rid, t["task_key"], status="CANCELED", ended_at=utcnow())
-                return
-            self.store.execute("UPDATE job_runs SET status='RUNNING', started_at=? WHERE id=?", (utcnow(), rid))
-            (self.settings.runs_dir / rid).mkdir(parents=True, exist_ok=True)
-            tasks = {t["task_key"]: t for t in job["tasks"]}
-            status = self._run_dag(run, job, tasks, ev)
-            self._finish_run(rid, status)
-        except Exception as e:  # never leave a run stuck in RUNNING
-            self._finish_run(rid, "FAILED", f"Internal error: {e}")
-        finally:
-            with self._lock:
-                self._cancel.pop(rid, None)
-
-    def _run_dag(self, run: dict, job: dict, tasks: dict[str, dict], ev: threading.Event) -> str:
-        rid = run["id"]
-        final: dict[str, str] = {}
-        pending = set(tasks)
-        running: dict[Future, str] = {}
-        with ThreadPoolExecutor(max_workers=min(8, max(1, len(tasks))), thread_name_prefix=f"lb-task-{rid[:6]}") as pool:
-            while pending or running:
-                if ev.is_set():
-                    for k in list(pending):
-                        pending.discard(k)
-                        final[k] = "CANCELED"
-                        self._set_task(rid, k, status="CANCELED", ended_at=utcnow(), message="Run canceled")
-                for k in sorted(pending):
-                    deps = tasks[k]["depends_on"]
-                    if any(d not in final for d in deps):
-                        continue
-                    pending.discard(k)
-                    if any(final[d] != "SUCCESS" for d in deps):
-                        final[k] = "SKIPPED"
-                        self._set_task(rid, k, status="SKIPPED", ended_at=utcnow(), message="Upstream task did not succeed")
-                    else:
-                        running[pool.submit(self._run_task, run, job, tasks[k], ev)] = k
-                if running:
-                    done, _ = wait(list(running), timeout=0.2, return_when=FIRST_COMPLETED)
-                    for f in done:
-                        k = running.pop(f)
-                        try:
-                            final[k] = f.result()
-                        except Exception as e:  # noqa: BLE001
-                            final[k] = "FAILED"
-                            self._set_task(rid, k, status="FAILED", ended_at=utcnow(), message=f"Internal error: {e}")
-        if ev.is_set() and any(s == "CANCELED" for s in final.values()):
-            return "CANCELED"
-        if any(s in ("FAILED", "TIMED_OUT") for s in final.values()):
-            return "FAILED"
-        return "SUCCESS"
-
-    def _run_task(self, run: dict, job: dict, task: dict, ev: threading.Event) -> str:
-        rid, key = run["id"], task["task_key"]
-        log_path = self.settings.runs_dir / rid / f"{key}.log"
-        timeout = task["timeout_seconds"] or job["timeout_seconds"]
-        attempts = task["max_retries"] + 1
-        status = "FAILED"
-        for attempt in range(1, attempts + 1):
-            if ev.is_set():
-                status = "CANCELED"
-                self._set_task(rid, key, status=status, ended_at=utcnow(), message="Run canceled")
-                return status
-            self._set_task(rid, key, status="RUNNING", attempt=attempt, started_at=utcnow(),
-                           ended_at=None, exit_code=None,
-                           message=f"Attempt {attempt}/{attempts}" if attempts > 1 else None)
-            status, code, msg = self._spawn(run, job, task, attempt, log_path, timeout, ev)
-            self._set_task(rid, key, status=status, ended_at=utcnow(), exit_code=code, message=msg)
-            if status in ("SUCCESS", "CANCELED") or attempt == attempts:
-                return status
-            if ev.wait(task["retry_delay_seconds"]):
-                status = "CANCELED"
-                self._set_task(rid, key, status=status, ended_at=utcnow(), message="Run canceled")
-                return status
-        return status
-
-    def _spawn(self, run: dict, job: dict, task: dict, attempt: int, log_path: Path,
-               timeout: int | None, ev: threading.Event) -> tuple[str, int | None, str | None]:
-        """Run one attempt. On blob storage the script's folder is first copied to local scratch, and the log is uploaded after."""
-        st = self.settings.storage
-        scratch = None
-        self._record_task_origin(run["id"], task)
-        try:
-            script = self.settings.workspace_dir / task["file_path"]
-            if st.remote:
-                scratch = self.settings.home / "scratch" / f"{run['id']}-{task['task_key']}-{attempt}"
-                folder = task["file_path"].replace("\\", "/").lstrip("/").rpartition("/")[0]
-                try:
-                    self.rt.workspace.fs.sync_down(folder, scratch / folder)
-                except Exception as e:  # noqa: BLE001
-                    with log_path.open("ab") as log:
-                        log.write(f"Could not copy the script from blob storage: {e}\n".encode())
-                    return "FAILED", None, f"Could not copy the script from blob storage: {e}"
-                script = scratch / task["file_path"].replace("\\", "/").lstrip("/")
-            return self._spawn_local(run, job, task, attempt, log_path, timeout, ev, script)
-        finally:
-            if scratch is not None:
-                shutil.rmtree(scratch, ignore_errors=True)
-            if st.remote and log_path.is_file():
-                st.fs("runs").write_bytes(f"{run['id']}/{task['task_key']}.log", log_path.read_bytes())
-
-    def _record_task_origin(self, rid: str, task: dict) -> None:
-        """Remember which node ran the task and exactly which script content it ran (for the Admin lineage view)."""
-        host = socket.gethostname()
-        try:
-            sha_ = pipeline_sha(self.rt.workspace.fs.read_bytes(task["file_path"].replace("\\", "/").lstrip("/")))
-        except Exception:  # noqa: BLE001 - the later file check reports a missing script properly
-            sha_ = None
-        self._set_task(rid, task["task_key"], script_path=task["file_path"], script_sha=sha_, host=host,
-                       worker=os.environ.get("LITEBRICKS_WORKER_ID") or host,
-                       queue=os.environ.get("LITEBRICKS_QUEUE") or "default")
-
     # ================================================================== lineage per run (Admin)
     def run_lineage(self, p: Principal, limit: int = 50, job_id: str | None = None) -> list[dict]:
         """Recent runs with, per task: node, script version, and the tables / connections it read and wrote."""
@@ -649,88 +516,6 @@ class JobService:
             out.append(run)
         return out
 
-    def _spawn_local(self, run: dict, job: dict, task: dict, attempt: int, log_path: Path,
-                     timeout: int | None, ev: threading.Event, script: Path) -> tuple[str, int | None, str | None]:
-        with log_path.open("ab") as log:
-            header = f"\n=== {utcnow()} | task '{task['task_key']}' | attempt {attempt} | {task['file_path']} ===\n"
-            log.write(header.encode())
-            log.flush()
-            try:
-                self._check_script(task["file_path"], must_exist=True, owner=run["run_as"])
-            except Exception as e:  # noqa: BLE001
-                log.write(f"Task file rejected: {e}\n".encode())
-                return "FAILED", None, f"Task file rejected: {e}"
-            params = {**task["parameters"], **run["parameters"]}
-            env = {**os.environ,
-                   "LITEBRICKS_HOME": str(self.settings.home),
-                   "LITEBRICKS_PRINCIPAL": run["run_as"],
-                   "LITEBRICKS_RUN_ID": run["id"], "LITEBRICKS_JOB_ID": job["id"],
-                   "LITEBRICKS_TASK_KEY": task["task_key"],
-                   "LITEBRICKS_PARAMS": json.dumps(params),
-                   "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
-            if self.settings.storage_uri:   # the task must read and write the same storage as the server
-                env["LITEBRICKS_STORAGE_URI"] = self.settings.storage_uri
-            kwargs: dict[str, Any] = {}
-            if os.name == "nt":
-                kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-            else:
-                kwargs["start_new_session"] = True
-            proc = subprocess.Popen([sys.executable, "-u", str(script)], cwd=str(script.parent), env=env,
-                                    stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kwargs)
-            with self._lock:
-                self._procs[(run["id"], task["task_key"])] = proc
-            started = time.monotonic()
-            try:
-                while True:
-                    try:
-                        code = proc.wait(timeout=0.25)
-                        break
-                    except subprocess.TimeoutExpired:
-                        pass
-                    if ev.is_set():
-                        self._kill_tree(proc)
-                        proc.wait()
-                        log.write(b"\n[litebricks] run canceled\n")
-                        return "CANCELED", None, "Run canceled"
-                    if timeout and time.monotonic() - started > timeout:
-                        self._kill_tree(proc)
-                        proc.wait()
-                        log.write(f"\n[litebricks] timed out after {timeout}s\n".encode())
-                        return "TIMED_OUT", None, f"Timed out after {timeout}s"
-            finally:
-                with self._lock:
-                    self._procs.pop((run["id"], task["task_key"]), None)
-            if code == 0:
-                return "SUCCESS", 0, None
-            return "FAILED", code, f"Exited with code {code}"
-
-    @staticmethod
-    def _kill_tree(proc: subprocess.Popen) -> None:
-        if proc.poll() is not None:
-            return
-        try:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, check=False)
-            else:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-        except Exception:  # noqa: BLE001
-            try:
-                proc.kill()
-            except Exception:  # noqa: BLE001
-                pass
-
-    def _set_task(self, rid: str, key: str, **fields) -> None:
-        cols = ", ".join(f"{k}=?" for k in fields)
-        self.store.execute(f"UPDATE task_runs SET {cols} WHERE run_id=? AND task_key=?", (*fields.values(), rid, key))
-
-    def _finish_run(self, rid: str, status: str, message: str | None = None) -> None:
-        self.store.execute("UPDATE job_runs SET status=?, ended_at=?, message=COALESCE(?, message) WHERE id=?",
-                           (status, utcnow(), message, rid))
-        if status in ("FAILED", "CANCELED"):  # make sure no task is left pending/running
-            self.store.execute(
-                "UPDATE task_runs SET status=?, ended_at=? WHERE run_id=? AND status IN ('PENDING','RUNNING')",
-                ("CANCELED" if status == "CANCELED" else "FAILED", utcnow(), rid))
-
     # ================================================================== scheduler
     def tick(self, now: datetime | None = None) -> list[str]:
         """Fire every job whose cron time fell due within the grace window. Returns new run ids."""
@@ -745,23 +530,28 @@ class JobService:
                 continue
             if (now - due).total_seconds() > SCHEDULE_GRACE_SECONDS:
                 continue
+            if self.store.query_one("SELECT 1 FROM job_runs WHERE job_id=? AND status='PENDING'", (row["id"],)):
+                continue    # one run is already waiting: a slow job must not pile up scheduled runs
             try:
                 run = self.run_now(Principal.system(), row["id"], trigger="SCHEDULE",
                                    scheduled_for=due.isoformat(timespec="seconds"))
                 fired.append(run["id"])
             except (Conflict, BadRequest):
-                continue  # already fired for this slot, still running, or script missing
+                continue  # already fired for this slot, or script missing
         return fired
 
-    def _scheduler_loop(self, tick_seconds: float) -> None:
-        while not self._stop.wait(tick_seconds):
+    def _upkeep_loop(self, tick_seconds: float, scheduler: bool) -> None:
+        wait_for = 0.0
+        while not self._stop.wait(wait_for):
+            wait_for = min(tick_seconds, max(0.5, self.queue.lease_seconds / 3))
             try:
-                self.tick()
+                self.queue.maintain()
+                if scheduler:
+                    self.tick()
             except Exception:  # noqa: BLE001
-                pass
+                log.exception("Scheduler pass failed; trying again")
 
 
 def _rmtree(path: Path, root: Path) -> None:
-    import shutil
     if path.exists() and is_within(path, root) and path.resolve() != root.resolve():
         shutil.rmtree(path, ignore_errors=True)
