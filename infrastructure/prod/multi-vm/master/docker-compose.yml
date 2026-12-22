@@ -116,8 +116,8 @@ services:
       LB_DOMAIN: ${LB_DOMAIN:?set in .env}
       ACME_EMAIL: ${ACME_EMAIL:?set in .env}
     ports:
-      - "80:80"
-      - "443:443"
+      - "${LB_WEB_ADDRESS:+$LB_WEB_ADDRESS:}80:80"        # empty = every address of this VM
+      - "${LB_WEB_ADDRESS:+$LB_WEB_ADDRESS:}443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

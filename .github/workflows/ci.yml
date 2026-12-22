@@ -236,6 +236,7 @@ jobs:
             {
               echo "LB_IMAGE=litebricks:local"
               echo "LB_DOMAIN=localhost"
+              echo "LB_WEB_ADDRESS=127.0.0.1"      # GitHub's machines use 127.0.0.2:443 themselves
               echo "LB_PRIVATE_IP=$IP"
               echo "LB_MASTER_IP=$IP"
               echo "POSTGRES_PASSWORD=$password"
@@ -312,6 +313,7 @@ jobs:
           printf placeholder | gh secret set GOOGLE_CLIENT_ID
           gh variable set AZURE_STORAGE_ACCOUNT_NAME placeholder
           gh variable set LITEBRICKS_STORAGE_URI az://litebricks
+          gh variable set LB_WEB_ADDRESS 127.0.0.1      # GitHub's machines use 127.0.0.2:443 themselves
           for size in LB_NOTEBOOK_CPUS LB_ETL_CPUS LB_HEAVY_CPUS LB_PYTHON_CPUS; do gh variable set $size 1; done
           cat > "$RUNNER_TEMP/run.sh" <<'EOF'
           gh=infrastructure/prod/scripts/ci/gh
