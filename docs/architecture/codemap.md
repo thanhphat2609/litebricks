@@ -9,7 +9,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `apps/api/` | the Python package `litebricks` (server, workers, engine) and its `tests/` |
 | `apps/web/` | the web app (React, TypeScript, Vite) in `src/`, browser tests in `e2e/` |
 | `docs/` | these pages; `docs/images/` comes from `make screenshots` |
-| `infrastructure/` | Docker image, non-prod and prod files, sizing scripts |
+| `infrastructure/` | Docker image, non-prod and prod files, the Azure resources, sizing scripts |
 | `scripts/` | `check_structure.py` (CI), `benchmark.py` (speed and memory), `clean.ps1` (Windows clean-up) |
 | `.github/workflows/` | `ci.yml` for every pull request, `azure-storage.yml` by hand |
 | `.devcontainer/` | the Codespace |

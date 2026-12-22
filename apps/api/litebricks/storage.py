@@ -135,6 +135,10 @@ class Storage:
         if not self.remote:
             return None
         env = os.environ
+        # Compose passes unset settings as "". delta-rs reads the environment too, and would sign with an empty key
+        # instead of asking for the managed identity.
+        for name in [k for k, v in env.items() if k.startswith("AZURE_") and not v]:
+            del env[name]
         cs = env.get("AZURE_STORAGE_CONNECTION_STRING")
         opts: dict[str, str] = {}
         if cs:
@@ -174,6 +178,7 @@ class Storage:
     def _service(self):
         from azure.storage.blob import BlobServiceClient
 
+        _ = self.options  # removes empty settings
         env = os.environ
         cs = env.get("AZURE_STORAGE_CONNECTION_STRING")
         if cs:
