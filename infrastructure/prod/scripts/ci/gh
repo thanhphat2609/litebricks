@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Stand-in for `gh` in CI: keeps secrets and variables as files in $FAKE_GITHUB, so that github-secrets.sh can be tested.
+set -euo pipefail
+case "$1 ${2:-}" in
+  "auth status") ;;
+  "secret set") mkdir -p "$FAKE_GITHUB/secret" && cat > "$FAKE_GITHUB/secret/$3" ;;
+  "variable set") mkdir -p "$FAKE_GITHUB/variable" && printf '%s' "${!#}" > "$FAKE_GITHUB/variable/$3" ;;
+  "json "*) # gh json secret|variable: all of them, as the workflow gets them with toJSON()
+    cd "$FAKE_GITHUB/$2"
+    for name in *; do jq -n --arg name "$name" --rawfile value "$name" '{($name): $value}'; done | jq -sc add ;;
+  *) echo "The stand-in for gh does not know: $*" >&2; exit 1 ;;
+esac

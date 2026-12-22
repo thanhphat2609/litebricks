@@ -53,7 +53,7 @@ done
 echo "::endgroup::"
 
 release() { # vm, role, address of the master
-  on "$1" "umask 077; cat > $vm_dir/$2.env.new" < "$work/$2.env"
+  on "$1" "install -m 600 /dev/null $vm_dir/$2.env.new && cat > $vm_dir/$2.env.new" < "$work/$2.env"
   on "$1" "SKIP_BACKUP=${SKIP_BACKUP:-} bash $vm_dir/prod/scripts/release.sh $2 $1 $3" < "$work/secret.key"
 }
 

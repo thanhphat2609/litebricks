@@ -18,7 +18,7 @@ jobs:
       - name: ruff (lint + format)
         run: pipx install ruff==0.17.6 && make lint-api
       - name: shellcheck (deploy scripts)
-        run: shellcheck infrastructure/prod/scripts/*.sh
+        run: shellcheck infrastructure/prod/scripts/*.sh infrastructure/prod/scripts/ci/gh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -282,24 +282,23 @@ jobs:
           sudo chmod go-w "$HOME"
           ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/key"
           install -d -m 700 ~/.ssh && cat "$RUNNER_TEMP/key.pub" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
-          ssh-keyscan 127.0.0.1 "$IP" > "$RUNNER_TEMP/known_hosts"
           docker run -d --name azurite -p "$IP:10000:10000" mcr.microsoft.com/azure-storage/azurite:3.35.0 \
             azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
-      - name: Secrets and variables, as GitHub gives them
+      - name: Secrets and variables, with the script of the guide and a stand-in for GitHub
         run: |
+          export PATH="$PWD/$SCRIPTS/ci:$PATH" FAKE_GITHUB="$RUNNER_TEMP/github"
+          echo "FAKE_GITHUB=$FAKE_GITHUB" >> "$GITHUB_ENV"
+          bash $SCRIPTS/github-secrets.sh --host 127.0.0.1 --workers "$IP" --domain localhost --email ci@localhost \
+            --storage-account devaccount --key "$RUNNER_TEMP/key" --user "$USER" --repo a/b --new-keys
           azurite=$(grep '^AZURE_STORAGE_CONNECTION_STRING=' infrastructure/non-prod/.env.example | cut -d= -f2-)
-          jq -nc --arg ip "$IP" --arg user "$USER" --arg azurite "${azurite/azurite:10000/$IP:10000}" \
-            --rawfile key "$RUNNER_TEMP/key" --rawfile known "$RUNNER_TEMP/known_hosts" \
-            --arg password "$(openssl rand -hex 24)" --arg fernet "$(openssl rand -base64 32 | tr '+/' '-_')" \
-            '{PROD_VM_HOST: "127.0.0.1", PROD_WORKER_HOSTS: $ip, PROD_SSH_USER: $user, PROD_SSH_PRIVATE_KEY: $key,
-              PROD_SSH_KNOWN_HOSTS: $known, POSTGRES_PASSWORD: $password, LITEBRICKS_SECRET_KEY: $fernet,
-              GOOGLE_CLIENT_ID: "placeholder", GOOGLE_CLIENT_SECRET: "placeholder",
-              AZURE_STORAGE_CONNECTION_STRING: $azurite}' > "$RUNNER_TEMP/secrets.json"
-          jq -nc '{DOMAIN: "localhost", ACME_EMAIL: "ci@localhost", LITEBRICKS_STORAGE_URI: "az://litebricks",
-            LB_NOTEBOOK_CPUS: "1", LB_ETL_CPUS: "1", LB_HEAVY_CPUS: "1", LB_PYTHON_CPUS: "1"}' > "$RUNNER_TEMP/vars.json"
+          printf '%s' "${azurite/azurite:10000/$IP:10000}" | gh secret set AZURE_STORAGE_CONNECTION_STRING
+          printf placeholder | gh secret set GOOGLE_CLIENT_ID
+          gh variable set AZURE_STORAGE_ACCOUNT_NAME placeholder
+          gh variable set LITEBRICKS_STORAGE_URI az://litebricks
+          for size in LB_NOTEBOOK_CPUS LB_ETL_CPUS LB_HEAVY_CPUS LB_PYTHON_CPUS; do gh variable set $size 1; done
           cat > "$RUNNER_TEMP/run.sh" <<'EOF'
-          SECRETS_JSON=$(cat "$RUNNER_TEMP/secrets.json") VARS_JSON=$(cat "$RUNNER_TEMP/vars.json") \
-            SHA=$1 bash infrastructure/prod/scripts/deploy.sh
+          gh=infrastructure/prod/scripts/ci/gh
+          SECRETS_JSON=$($gh json secret) VARS_JSON=$($gh json variable) SHA=$1 bash infrastructure/prod/scripts/deploy.sh
           EOF
       - name: Placeholders do not deploy
         run: |
@@ -314,8 +313,9 @@ jobs:
           systemctl is-active litebricks-firewall.service litebricks-backup.timer
           sudo iptables -S INPUT | grep lb-sandbox
           sudo ufw status | grep -E '^443/tcp'
-          test "$(sudo stat -c '%u %a' /etc/litebricks/secret.key)" = '10001 400'
-          test "$(stat -c %a /opt/litebricks/prod/multi-vm/master/.env)" = 600
+          sudo stat -c '%a %u %n' /etc/litebricks/secret.key /opt/litebricks/prod/multi-vm/*/.env | tee modes.txt
+          grep -q '^400 10001 .*secret.key' modes.txt
+          test "$(grep -c '^600 .*/.env$' modes.txt)" = 2
       - name: Second deploy, a newer version
         run: |
           docker tag "litebricks:$GITHUB_SHA" litebricks:next
@@ -326,8 +326,7 @@ jobs:
           test "$(wc -l < backups.txt)" = 1      # the first deploy had nothing to back up
       - name: Another secret key is refused
         run: |
-          jq -c '.LITEBRICKS_SECRET_KEY = "'"$(openssl rand -base64 32 | tr '+/' '-_')"'"' "$RUNNER_TEMP/secrets.json" > other.json
-          mv other.json "$RUNNER_TEMP/secrets.json"
+          openssl rand -base64 32 | tr '+/' '-_' > "$FAKE_GITHUB/secret/LITEBRICKS_SECRET_KEY"
           ! bash "$RUNNER_TEMP/run.sh" next > out.txt 2>&1 || exit 1
           grep 'is not the key on master' out.txt
           curl -skf https://localhost/api/health

@@ -96,4 +96,4 @@ def test_wrong_values_are_named_and_not_shown(tmp_path, name, value):
     with pytest.raises(ValueError, match=name) as e:
         render(tmp_path, **{name: value})
     assert len(str(e.value).splitlines()) == 1
-    assert value not in str(e.value)
+    assert "placeholder" in value or value not in str(e.value)

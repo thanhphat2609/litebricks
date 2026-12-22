@@ -120,9 +120,7 @@ def render(given: dict[str, str], folder: Path, image: str) -> dict[str, str]:
     port = i.get("PROD_SSH_PORT") or "22"
     if not port.isdecimal():
         i.problems.append("PROD_SSH_PORT is not a number")
-    private = i.need(
-        "PROD_SSH_PRIVATE_KEY", r"(?s)-----BEGIN .*PRIVATE KEY-----.*", "the private key, not the .pub file"
-    )
+    private = i.need("PROD_SSH_PRIVATE_KEY", r"(?s)-----BEGIN .*PRIVATE KEY-----.*", "the private key, not the .pub")
     known = i.need("PROD_SSH_KNOWN_HOSTS", r"(?s).*\S+ \S+ \S+.*", "the host keys of every VM, from ssh-keyscan")
     i.need("POSTGRES_PASSWORD", r"[A-Za-z0-9]{16,}", "at least 16 letters and digits, nothing else")
     meaning = "32 random bytes in base64, made by github-secrets.sh --new-keys"

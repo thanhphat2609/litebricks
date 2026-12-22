@@ -20,17 +20,13 @@ fi
 # before anything changes; it finds the running container, so an old compose file or .env does not matter
 if [ "$role" = master ] && [ "${SKIP_BACKUP:-}" != true ]; then sudo bash scripts/backup.sh; fi
 
-(
-  umask 077
-  {
-    cat "$new"
-    echo "LB_VM='$name'"
-    echo "DOCKER_GID='$(stat -Lc %g /var/run/docker.sock)'"
-    echo "LB_SECRET_KEY_PATH='$key'"
-    if [ "$role" = master ]; then echo "LB_PRIVATE_IP='$master_ip'"; else echo "LB_MASTER_IP='$master_ip'"; fi
-  } > "multi-vm/$role/.env"
-)
-rm "$new"
+{
+  echo "LB_VM='$name'"
+  echo "DOCKER_GID='$(stat -Lc %g /var/run/docker.sock)'"
+  echo "LB_SECRET_KEY_PATH='$key'"
+  if [ "$role" = master ]; then echo "LB_PRIVATE_IP='$master_ip'"; else echo "LB_MASTER_IP='$master_ip'"; fi
+} >> "$new"
+mv "$new" "multi-vm/$role/.env"
 
 # Python cells may not reach the private network: now, after a restart of Docker, and after a reboot
 units=(litebricks-firewall.service)
