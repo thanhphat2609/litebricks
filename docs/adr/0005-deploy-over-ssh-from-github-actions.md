@@ -1,6 +1,6 @@
 # 0005 Deploy over SSH from GitHub Actions
 
-Status: accepted (2026-12-22), to be built in milestone 7
+Status: accepted (2026-12-22), to be built in milestone 8
 
 **Context.** One VM, and one person who runs it. [data-platform-dbtcore-ui](https://github.com/thanhphat2609/data-platform-dbtcore-ui) already deploys this way.
 

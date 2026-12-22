@@ -12,6 +12,6 @@ A small, Databricks-like platform (not a library) on one VM: FastAPI + DuckDB + 
 - Every change of a task's state is one transaction in `jobs/queue.py` or `jobs/leases.py`. Results count only from the worker that holds the lease. A task can run twice.
 - Files go through `storage.py` and `filestore.py`, so they work on local disk and on Azure Blob. Test both: `make test` and `make test-azure`.
 - Colours only in `apps/web/src/styles/tokens.css`. Fields next to each other line up. See `docs/design/design-system.md`.
-- No secrets in code, logs or commits. Placeholders only; `PROD_DEPLOY_ENABLED` stays `false` until milestone 7.
+- No secrets in code, logs or commits. Placeholders only; `PROD_DEPLOY_ENABLED` stays `false` until milestone 8.
 - Say what is not tested (real Azure, prod files). Write docs in plain words; many readers do not have English as their first language.
 - Milestones are built one at a time, each with its own green pull request.

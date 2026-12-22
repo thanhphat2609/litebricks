@@ -21,4 +21,4 @@ Its network has only sandboxes in it, and they cannot reach each other. It can r
 - The first Python cell takes about a second longer.
 - `.py` files use the `litebricks` library, which needs the key. Where people are kept apart, only admins may run them.
 - `LITEBRICKS_SANDBOX=process` (the default outside Docker) runs the same code in a plain process. It is easy to use on a laptop and is **not** a barrier.
-- On Azure, containers can ask the VM for its managed identity at `169.254.169.254`. The VM's firewall must block that for the bridge `lb-sandbox` (milestone 7).
+- On Azure, containers can ask the VM for its managed identity at `169.254.169.254`. The VM's firewall must block that for the bridge `lb-sandbox` (milestone 8).
