@@ -1,14 +1,14 @@
 # Production
 
-**Not ready yet.** A team can share a server, but the deploy on Azure is milestone 7 of the [roadmap](../roadmap.md) and nothing has run on a real account.
+**Not ready yet.** A team can share a server, but the deploy on Azure is milestone 8 of the [roadmap](../roadmap.md) and nothing has run on a real account.
 
 | Needed | State |
 |---|---|
 | Real sign-in | [Google Sign-In](sign-in.md) is built; not tried with a real Google client |
 | Code kept apart | built: Python cells run in containers, see [decision 0007](../adr/0007-python-cells-in-containers.md) |
-| One-VM compose file with HTTPS, and deploy from GitHub | milestone 7, see [decision 0005](../adr/0005-deploy-over-ssh-from-github-actions.md) |
+| HTTPS, and deploy from GitHub | milestone 8, see [decision 0005](../adr/0005-deploy-over-ssh-from-github-actions.md) |
 | Several VMs | designed only, see [Many VMs](../infrastructure/multi-vm.md) |
-| Backup | built: `litebricks backup` and `restore`; a schedule and a copy off the VM come with milestone 7 |
+| Backup | built: `litebricks backup` and `restore`; a schedule and a copy off the VM come with milestone 8 |
 
 ## Prepare the GitHub secrets and variables
 
@@ -42,7 +42,7 @@ The newest blobs can be ahead of an older catalog: a table that was made after t
 ## Security
 
 - Permissions are checked for SQL and the API. Python cells run in containers without keys, other people's files, or a way to the storage.
-- **On an Azure VM, block the managed identity for these containers**, or a cell can ask for the storage token. Milestone 7 does this in the setup script; until then run on the VM:
+- **On an Azure VM, block the managed identity for these containers**, or a cell can ask for the storage token. Milestone 8 does this in the setup script; until then run on the VM:
   `sudo iptables -I DOCKER-USER -i lb-sandbox -d 169.254.169.254 -j DROP`. Not tried on Azure yet.
 - Workers can use the Docker socket, which is as good as root on the VM. They run no user code, except `.py` files of admins.
 - Non-admins only open `Users/<name>/`, and a job only runs files from its owner's folder. Nobody can run another person's changeable code with their own rights.
