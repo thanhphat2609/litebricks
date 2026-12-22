@@ -252,7 +252,7 @@ Nothing in this section is built yet, except where it says **exists**.
 | Notebooks | none, only `.py` files using the `litebricks` SDK | everything |
 | Loading data | `lb.read_sql` from MySQL, PostgreSQL, SQL Server | the same from a SQL cell, and `COPY ... TO` a volume |
 | CI | backend suite (twice, once on Azurite), UI build, Docker end-to-end demo | lint, browser tests, a worker test |
-| CD | none | publish the image, deploy to Azure, roll back |
+| CD | none | deploy to the Azure VM, as in `data-platform-dbtcore-ui` |
 
 ### Notebook design
 
@@ -339,9 +339,32 @@ Until M5, notebooks run with the server's file access, so only trusted people ma
 | When | What runs |
 |---|---|
 | Every pull request (**exists**) | backend tests, the same suite on Azurite, UI build, Docker end-to-end demo |
-| Added in M1 | lint, a worker-crash test, and the image published to GHCR when `main` is green |
+| Added in M1 | lint, and a worker-crash test |
 | Added in M2 and M3 | browser tests: sign in, open my database, run a notebook |
 | Added in M1, started by hand | storage tests against a **real** Azure account, so M7 brings no surprises |
-| Added in M7 | deploy the published image to the Azure VM after manual approval, check `/api/health`, return to the previous image if it fails |
+| Added in M7 | the deploy workflow below |
 
-GitHub signs in to Azure with OIDC, so no Azure password is stored in GitHub.
+#### CD: the same way as `data-platform-dbtcore-ui`
+
+Reuse that repository's setup (its ADR 0014, `deploy.yml`, `render_prod_env.py`, `github-secrets.sh`, `vm-setup.sh`, `release.sh`), adapted to one image:
+
+1. CI passes on `main` -> the deploy workflow starts. It can also be run by hand for an older commit on `main`, which is the rollback.
+2. It writes the VM's `.env` from **GitHub secrets and variables** and checks it before touching the VM.
+3. It connects over SSH with a dedicated key and a pinned host key, and prepares the VM on the first run (Docker, firewall).
+4. It copies the sources, builds the image on the VM, starts the stack, and checks `https://<DOMAIN>/api/health`.
+
+Nothing deploys until the variable `PROD_DEPLOY_ENABLED` is `true`. No registry and no Azure login are needed in GitHub.
+
+| Name | Kind | Value |
+|---|---|---|
+| `PROD_VM_HOST`, `PROD_SSH_USER`, `PROD_SSH_PRIVATE_KEY`, `PROD_SSH_KNOWN_HOSTS` | secret | how GitHub reaches the VM |
+| `LITEBRICKS_SECRET_KEY` | secret | encrypts saved connection passwords; generated once, **back it up** |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secret | Google Sign-In (M5) |
+| `DOMAIN`, `ACME_EMAIL` | variable | public address and HTTPS certificate |
+| `LITEBRICKS_STORAGE_URI`, `AZURE_STORAGE_ACCOUNT_NAME` | variable | where the data lives; the VM's managed identity gives access, so there is no storage key |
+| `PROD_SSH_PORT` | variable | only if SSH is not on 22 |
+| `PROD_DEPLOY_ENABLED` | variable | the on/off switch |
+
+To build in LiteBricks: a **single-VM** production compose file (only the multi-VM files exist), reading the secret key from the environment
+(today it is a file, `<home>/secret.key`), and a backup of the data volume before each release, because the SQLite metastore lives there.
+A deploy restarts the workers: a running task is requeued (M1), so deploy at a quiet time.
