@@ -1,18 +1,13 @@
-import { Fragment, ReactNode, useEffect } from "react";
+import { Fragment, MutableRefObject, ReactNode, useEffect, useState } from "react";
 import { api } from "../../api";
+import { known, learnTables } from "../../suggestions";
 import Icon from "../Icon";
 import { ErrorBox, Spinner, useAsync } from "../ui";
-import CellView, { Connection } from "./CellView";
+import CellView, { Connection, KINDS } from "./CellView";
 import { Kind, useNotebook } from "./useNotebook";
 
 export const NB_SUFFIX = ".nb.py";
 export const isNotebook = (path: string | null) => !!path && path.toLowerCase().endsWith(NB_SUFFIX);
-const KINDS: [Kind, string][] = [
-  ["sql", "SQL"],
-  ["python", "Python"],
-  ["check", "Check"],
-  ["markdown", "Text"],
-];
 const STATUS = { QUEUED: "waiting for a free slot", RUNNING: "running", CLOSED: "not started" };
 
 function AddCell({ onAdd, always }: { onAdd: (k: Kind) => void; always?: boolean }) {
@@ -27,22 +22,54 @@ function AddCell({ onAdd, always }: { onAdd: (k: Kind) => void; always?: boolean
   );
 }
 
-/** ``actions`` are the buttons that every file has (rename, delete, ...). */
+function Undo({ onUndo, onClose }: { onUndo: () => void; onClose: () => void }) {
+  return (
+    <div className="nb-undo" role="status">
+      Cell deleted
+      <button onClick={onUndo}>Undo</button>
+      <span className="grow" />
+      <button className="icon-btn" title="Close" aria-label="Close" onClick={onClose}>
+        <Icon name="x" size={14} />
+      </button>
+    </div>
+  );
+}
+
+/** ``actions`` are the buttons that every file has (rename, delete, ...). ``saveRef`` saves what is not saved yet. */
 export default function Notebook({
   path,
+  database,
   actions,
-  onDirty,
+  saveRef,
 }: {
   path: string;
+  database: string;
   actions: ReactNode;
-  onDirty: (d: boolean) => void;
+  saveRef: MutableRefObject<(() => Promise<boolean>) | null>;
 }) {
   const nb = useNotebook(path);
   const conns = useAsync(() => api.get<{ connections: Connection[] }>("/api/2.1/unity-catalog/connections"), []);
+  const { save, active, cells, runs } = nb;
   useEffect(() => {
-    onDirty(nb.dirty);
-    return () => onDirty(false);
-  }, [nb.dirty, onDirty]);
+    saveRef.current = save;
+    return () => {
+      saveRef.current = null;
+    };
+  }, [save, saveRef]);
+  // for the suggestions: a cell that ran may have made a table
+  useEffect(() => {
+    if (!active) learnTables(database);
+  }, [active, database]);
+  useEffect(() => {
+    known.results = (cells ?? []).flatMap((c) => {
+      const table = runs[c.id]?.outputs.find((o) => o.type === "table");
+      const columns = table?.type === "table" ? table.columns.map((x) => x.name) : [];
+      return c.kind === "sql" && c.name ? [{ name: c.name, columns }] : [];
+    });
+  }, [cells, runs]);
+  // which editor gets the cursor; the number makes every request a new one
+  const [focus, setFocus] = useState({ id: "", no: 0 });
+  const goTo = (id: string) => setFocus((f) => ({ id, no: f.no + 1 }));
   if (!nb.cells)
     return (
       <>
@@ -56,13 +83,15 @@ export default function Notebook({
       <div className="toolbar">
         <strong className="nb-title" title={path}>
           {path.split("/").pop()!.slice(0, -NB_SUFFIX.length)}
-          {nb.dirty ? " ●" : ""}
         </strong>
         <span
           className={`nb-status ${status.toLowerCase()}`}
           title="The notebook's own process, which keeps the variables"
         >
           {STATUS[status]}
+        </span>
+        <span className={`nb-saved ${nb.saving}`} role="status" title="Changes are saved by themselves">
+          {nb.saving === "failed" ? "Not saved" : nb.dirty ? "Saving…" : "Saved"}
         </span>
         <span className="grow" />
         {nb.active ? (
@@ -77,9 +106,7 @@ export default function Notebook({
         <button disabled={status === "CLOSED"} onClick={nb.restart} title="Forget all variables and start again">
           Restart
         </button>
-        <button disabled={!nb.dirty} onClick={nb.save} title="Ctrl+S. Running a cell also saves.">
-          Save
-        </button>
+        {nb.saving === "failed" && <button onClick={nb.save}>Save again</button>}
         {actions}
       </div>
       <ErrorBox error={nb.error} />
@@ -87,7 +114,8 @@ export default function Notebook({
       <div className="nb-cells">
         {nb.cells.map((c, i) => (
           <Fragment key={c.id}>
-            <AddCell onAdd={(k) => nb.add(i, k)} />
+            {nb.removed?.at === i && <Undo onUndo={nb.undo} onClose={nb.forget} />}
+            <AddCell onAdd={(k) => goTo(nb.add(i, k))} />
             <CellView
               cell={c}
               run={nb.runs[c.id]}
@@ -95,19 +123,29 @@ export default function Notebook({
               first={i === 0}
               last={i === nb.cells!.length - 1}
               onChange={(p) => nb.change(c.id, p)}
-              onRun={() => nb.run([c.id])}
+              focus={focus.id === c.id ? focus.no : 0}
+              onRun={(which) => {
+                const part = { above: nb.cells!.slice(0, i), below: nb.cells!.slice(i) };
+                nb.run((which ? part[which] : [c]).map((x) => x.id));
+              }}
+              onNext={() => {
+                if (c.kind !== "markdown") nb.run([c.id]);
+                goTo(nb.cells![i + 1]?.id ?? nb.add(i + 1, c.kind));
+              }}
+              onCopy={() => goTo(nb.add(i + 1, c.kind, c))}
               onSave={nb.save}
               onMove={(by) => nb.move(c.id, by)}
               onRemove={() => nb.remove(c.id)}
             />
           </Fragment>
         ))}
-        <AddCell always onAdd={(k) => nb.add(nb.cells!.length, k)} />
+        {nb.removed && nb.removed.at >= nb.cells.length && <Undo onUndo={nb.undo} onClose={nb.forget} />}
+        <AddCell always onAdd={(k) => goTo(nb.add(nb.cells!.length, k))} />
         <p className="hint">
-          Give a SQL cell a result name to use it in later cells: in Python it is a Polars LazyFrame. SQL cells can read
-          any Polars frame by its name. Read and write tables with SQL. A check is a query for bad rows: any row fails
-          the notebook. <code>:run_date</code> in SQL and <code>params["run_date"]</code> in Python give the day of the
-          run.
+          <strong>Ctrl+Enter</strong> runs a cell, <strong>Shift+Enter</strong> also goes to the next one. Give a SQL
+          cell a result name to use it in later cells: in Python it is a Polars LazyFrame. SQL cells can read any Polars
+          frame by its name. Read and write tables with SQL. A check is a query for bad rows: any row fails the
+          notebook. <code>:run_date</code> in SQL and <code>params["run_date"]</code> in Python give the day of the run.
         </p>
       </div>
     </>

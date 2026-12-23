@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 
 import sqlglot
 from sqlglot import exp
-from sqlglot.errors import SqlglotError
+from sqlglot.errors import ParseError, SqlglotError
 
 from ...catalog.models import Principal
 from ...catalog.permissions import Evaluator
@@ -22,12 +22,24 @@ DENIED_FUNCTIONS = {"duckdb_secrets", "which_secret", "duckdb_extensions"}
 _VOL_RE = re.compile(r"^/Volumes/([^/]+)/([^/]+)/([^/]+)(?:/(.*))?$", re.IGNORECASE | re.DOTALL)
 
 
+def _place(e: SqlglotError, stmt: str) -> str:
+    """What is wrong, with the line and a mark below it. The web app finds the line in the editor with this mark."""
+    where = e.errors[0] if isinstance(e, ParseError) and e.errors else {}
+    line, word = where.get("line"), where.get("highlight") or ""
+    lines = stmt.split("\n")
+    if not line or line > len(lines):
+        return ": " + re.sub(r"\x1b\[\d+m", "", str(e))
+    text = lines[line - 1].rstrip()
+    start = max(0, (where.get("col") or 0) - len(word))
+    return f' near "{word}"\n{text}\n{" " * start}{"^" * max(1, len(word))}'
+
+
 class Binder:
     def _parse(self, stmt: str) -> exp.Expression:
         try:
             tree = sqlglot.parse_one(stmt, read="duckdb")
         except SqlglotError as e:
-            raise BadRequest(f"SQL syntax error: {e}") from None
+            raise BadRequest(f"SQL syntax error{_place(e, stmt)}") from None
         if tree is None:
             raise BadRequest("Empty SQL statement")
         return tree

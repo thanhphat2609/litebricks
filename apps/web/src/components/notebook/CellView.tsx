@@ -1,14 +1,22 @@
 import { useEffect, useState } from "react";
 import CodeEditor from "../CodeEditor";
+import { errorLine } from "../errorLine";
 import Icon from "../Icon";
+import Menu, { MenuItem } from "../Menu";
 import { Badge, DataGrid, Spinner } from "../ui";
 import Markdown from "./Markdown";
-import { CellRun, isActive, NbCell, Output } from "./useNotebook";
+import { CellRun, isActive, Kind, NbCell, Output } from "./useNotebook";
 
 export interface Connection {
   name: string;
   connection_type: string;
 }
+export const KINDS: [Kind, string][] = [
+  ["sql", "SQL"],
+  ["python", "Python"],
+  ["check", "Check"],
+  ["markdown", "Text"],
+];
 const DATABASES: Record<string, string> = {
   mysql: "MySQL",
   postgres: "PostgreSQL",
@@ -58,8 +66,11 @@ interface Props {
   connections: Connection[];
   first: boolean;
   last: boolean;
+  focus: number;
   onChange: (patch: Partial<NbCell>) => void;
-  onRun: () => void;
+  onRun: (which?: "above" | "below") => void;
+  onNext: () => void;
+  onCopy: () => void;
   onSave: () => void;
   onMove: (by: number) => void;
   onRemove: () => void;
@@ -71,8 +82,11 @@ export default function CellView({
   connections,
   first,
   last,
+  focus,
   onChange,
   onRun,
+  onNext,
+  onCopy,
   onSave,
   onMove,
   onRemove,
@@ -82,16 +96,34 @@ export default function CellView({
   const engine = engineOf(cell, connections);
   const names = connections.map((c) => c.name);
   if (cell.connection && !names.includes(cell.connection)) names.push(cell.connection);
+  const ran = run?.cell;
+  const changed = !!ran && !isActive(run) && (ran.source !== cell.source || ran.connection !== cell.connection);
+  const failure = !changed && run?.outputs.find((o) => o.type === "error");
+  const wrong =
+    failure && failure.type === "error" ? errorLine(failure.text, cell.source, cell.kind === "python") : null;
+  const menu: MenuItem[] = [
+    ...(text || first ? [] : [{ label: "Run all above", onClick: () => onRun("above") }]),
+    ...(text || last ? [] : [{ label: "Run this and all below", onClick: () => onRun("below") }]),
+    { label: "Duplicate", onClick: onCopy },
+    ...KINDS.filter(([k]) => k !== cell.kind).map(([kind, label]) => ({
+      label: `Change to ${label}`,
+      // a Python cell has no name, and only SQL runs on a connection
+      onClick: () => onChange({ kind, connection: null, name: kind === "sql" || kind === "check" ? cell.name : null }),
+    })),
+    ...(first ? [] : [{ label: "Move up", onClick: () => onMove(-1) }]),
+    ...(last ? [] : [{ label: "Move down", onClick: () => onMove(1) }]),
+    { label: "Delete cell", danger: true, onClick: onRemove },
+  ];
   return (
     <section className="nb-cell" aria-label={`${engine} cell`}>
       <div className="nb-head">
         {!text && (
           <button
             className="icon-btn"
-            title="Run this cell (Ctrl+Enter)"
+            title="Run this cell (Ctrl+Enter). Shift+Enter also goes to the next cell"
             aria-label="Run cell"
             disabled={isActive(run)}
-            onClick={onRun}
+            onClick={() => onRun()}
           >
             {run?.status === "RUNNING" ? <Spinner /> : <Icon name="play" size={16} />}
           </button>
@@ -140,6 +172,11 @@ export default function CellView({
         <span className="grow" />
         {run && (
           <>
+            {changed && (
+              <span className="muted small" title="The result below is from an older version of this code">
+                changed since it ran
+              </span>
+            )}
             <Elapsed run={run} />
             <Badge status={run.status} />
           </>
@@ -154,15 +191,7 @@ export default function CellView({
             <Icon name={editing ? "check" : "edit"} size={15} />
           </button>
         )}
-        <button className="icon-btn" title="Move up" aria-label="Move up" disabled={first} onClick={() => onMove(-1)}>
-          <Icon name="arrowUp" size={15} />
-        </button>
-        <button className="icon-btn" title="Move down" aria-label="Move down" disabled={last} onClick={() => onMove(1)}>
-          <Icon name="arrowUp" size={15} className="flip" />
-        </button>
-        <button className="icon-btn" title="Delete cell" aria-label="Delete cell" onClick={onRemove}>
-          <Icon name="trash" size={15} />
-        </button>
+        <Menu label="More for this cell" items={menu} />
       </div>
       {editing ? (
         <CodeEditor
@@ -170,7 +199,13 @@ export default function CellView({
           value={cell.source}
           onChange={(source) => onChange({ source })}
           language={cell.kind === "check" ? "sql" : cell.kind}
-          onRun={text ? () => setEditing(false) : onRun}
+          onRun={text ? () => setEditing(false) : () => onRun()}
+          onRunNext={() => {
+            if (text) setEditing(false);
+            onNext();
+          }}
+          errorLine={wrong}
+          focus={focus}
           onSave={onSave}
         />
       ) : (

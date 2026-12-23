@@ -103,6 +103,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `engine/sql/query.py` | Runs a checked query on DuckDB: a fresh, locked connection for each query, with a time limit |
 | `engine/sql/results.py` | What a statement returns, and what is kept between statements and cells |
 | `engine/sql/service.py` | Start here: runs a statement, chooses the part that handles it |
+| `engine/sql/stop.py` | Stops a running statement when its user asks for it |
 | `engine/sql/text.py` | Works on the SQL text: splits statements, hides secrets, and matches the Databricks-style commands |
 
 ### Jobs, queue and workers
@@ -162,6 +163,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `lazyPage.ts` | A page in its own file, loaded when it is first opened |
 | `main.tsx` | Starts the app and loads the styles in order |
 | `monaco-setup.ts` | Bundle Monaco locally (no CDN) with only the languages we need, so the UI works offline |
+| `suggestions.ts` | What the editors suggest while typing: SQL words, tables, columns, and the named results of a notebook |
 | `theme.ts` | Light, dark or the system's theme |
 
 ### Shared parts
@@ -169,7 +171,8 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | File | What it does |
 |---|---|
 | `components/CatalogTree.tsx` | Lazy-loading catalog -> schema -> table/volume tree |
-| `components/CodeEditor.tsx` | Monaco wrapper. Ctrl/Cmd+Enter -> onRun, Ctrl/Cmd+S -> onSave |
+| `components/CodeEditor.tsx` | Monaco wrapper. Ctrl/Cmd+Enter -> onRun, Shift+Enter -> onRunNext, Ctrl/Cmd+S -> onSave |
+| `components/errorLine.ts` | Finds the line of the code that an error is about |
 | `components/Graph.tsx` | Boxes and arrows from left to right, for jobs and lineage |
 | `components/Icon.tsx` | One consistent icon set: 24x24 grid, 1.8px rounded stroke, inherits text colour |
 | `components/Menu.tsx` | The "⋯" button: actions that are needed less often |
@@ -253,6 +256,15 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | File | What it does |
 |---|---|
 | `pages/login/forms.tsx` | The forms: Google, email, access token, and a new person's name |
+
+### SQL editor
+
+| File | What it does |
+|---|---|
+| `pages/sql/Results.tsx` | Below the editor: the result of the query, its error, or what to do first |
+| `pages/sql/TabBar.tsx` | The open queries: choose, rename, close |
+| `pages/sql/useRuns.ts` | What each tab runs, and its last result |
+| `pages/sql/useTabs.ts` | The queries of the SQL editor, kept in this browser for each user |
 
 ### Workspace pages
 

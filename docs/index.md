@@ -21,6 +21,7 @@ A small, Databricks-like data platform on one server. SQL runs on **DuckDB**, Py
 | See it working | [Demo in non-prod](getting-started/demo.md) |
 | Change the code | [Development](getting-started/development.md), then the [codemap](architecture/codemap.md) |
 | Write notebooks | [Notebooks](guide/notebooks.md) |
+| Ask a quick question in SQL | [SQL editor](guide/sql-editor.md) |
 | Schedule notebooks | [Jobs](guide/jobs.md) |
 | Share data, connect a database | [Data and access](guide/data-and-access.md) |
 | Set limits and storage | [Settings](operations/settings.md) |

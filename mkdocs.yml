@@ -20,6 +20,7 @@ nav:
       - Development: getting-started/development.md
   - Guide:
       - Notebooks: guide/notebooks.md
+      - SQL editor: guide/sql-editor.md
       - Jobs: guide/jobs.md
       - Data and access: guide/data-and-access.md
   - Architecture:

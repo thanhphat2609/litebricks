@@ -13,36 +13,57 @@ interface Props {
   value: string;
   onChange: (v: string) => void;
   language: string;
+  path?: string; // one editor for several texts: each path keeps its own undo and cursor
   height?: string | number;
   autoHeight?: boolean; // as tall as the text (notebook cells)
   readOnly?: boolean;
   onRun?: () => void;
+  onRunNext?: () => void;
   onSave?: () => void;
+  errorLine?: number | null; // marked in red
+  focus?: number; // a new number puts the cursor in this editor
   handleRef?: React.MutableRefObject<CodeEditorHandle | null>;
   insertRef?: React.MutableRefObject<((text: string) => void) | null>;
 }
 
-/** Monaco wrapper. Ctrl/Cmd+Enter -> onRun, Ctrl/Cmd+S -> onSave. */
+/** Monaco wrapper. Ctrl/Cmd+Enter -> onRun, Shift+Enter -> onRunNext, Ctrl/Cmd+S -> onSave. */
 export default function CodeEditor({
   value,
   onChange,
   language,
+  path,
   height = "100%",
   autoHeight,
   readOnly,
   onRun,
+  onRunNext,
   onSave,
+  errorLine,
+  focus,
   handleRef,
   insertRef,
 }: Props) {
   const { resolved } = useTheme();
   const [fit, setFit] = useState(60);
   const runRef = useRef(onRun);
+  const nextRef = useRef(onRunNext);
   const saveRef = useRef(onSave);
+  const [editor, setEditor] = useState<Ed | null>(null);
   useEffect(() => {
     runRef.current = onRun;
+    nextRef.current = onRunNext;
     saveRef.current = onSave;
   });
+  useEffect(() => {
+    if (editor && focus) editor.focus();
+  }, [editor, focus]);
+  useEffect(() => {
+    if (!editor || !errorLine || errorLine > (editor.getModel()?.getLineCount() ?? 0)) return;
+    const range = { startLineNumber: errorLine, endLineNumber: errorLine, startColumn: 1, endColumn: 1 };
+    const options = { isWholeLine: true, className: "error-line", linesDecorationsClassName: "error-mark" };
+    const marks = editor.createDecorationsCollection([{ range, options }]);
+    return () => marks.clear();
+  }, [editor, errorLine]);
 
   const mount: OnMount = (editor: Ed, monaco) => {
     // actions belong to one editor; commands would go to the editor that was created last
@@ -52,6 +73,13 @@ export default function CodeEditor({
       keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
       run: () => runRef.current?.(),
     });
+    if (onRunNext)
+      editor.addAction({
+        id: "lb-run-next",
+        label: "Run and go to the next cell",
+        keybindings: [monaco.KeyMod.Shift | monaco.KeyCode.Enter],
+        run: () => nextRef.current?.(),
+      });
     editor.addAction({
       id: "lb-save",
       label: "Save",
@@ -77,12 +105,14 @@ export default function CodeEditor({
         if (sel) editor.executeEdits("insert", [{ range: sel, text, forceMoveMarkers: true }]);
         editor.focus();
       };
+    setEditor(editor);
   };
 
   return (
     <Editor
       height={autoHeight ? fit : height}
       language={language}
+      path={path}
       theme={resolved === "dark" ? "vs-dark" : "vs"}
       value={value}
       onChange={(v) => onChange(v ?? "")}

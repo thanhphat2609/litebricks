@@ -36,6 +36,7 @@ from .ddl import Ddl
 from .dml import Dml
 from .query import QueryRunner
 from .results import Ctx, QueryResult
+from .stop import Stopped, Stops
 from .text import _is_connection_ddl, redact_secrets, split_statements
 
 if TYPE_CHECKING:
@@ -49,6 +50,7 @@ class SqlService(Binder, QueryRunner, Ddl, Dml, TableCommands, CatalogCommands):
         self.store = rt.store
         self.tables = rt.tables
         self.settings = rt.settings
+        self.stops = Stops()
 
     def execute(
         self,
@@ -61,10 +63,11 @@ class SqlService(Binder, QueryRunner, Ddl, Dml, TableCommands, CatalogCommands):
         entity_id: str | None = None,
         record: bool = True,
         ctx: Ctx | None = None,
+        stop_id: str | None = None,
     ) -> QueryResult:
         """Run one or more statements; returns the result of the last one.
 
-        ``ctx`` keeps USE and frames between calls.
+        ``ctx`` keeps USE and frames between calls. ``stops.stop(user, stop_id)`` ends it early.
         """
         qid = uuid.uuid4().hex
         started = time.perf_counter()
@@ -76,13 +79,15 @@ class SqlService(Binder, QueryRunner, Ddl, Dml, TableCommands, CatalogCommands):
             statements = split_statements(sql)
             if not statements:
                 raise BadRequest("Empty SQL statement")
-            for st in statements:
-                ctx.result, ctx.sources = None, []
-                result = self._run_statement(p, st, ctx, limit, qid, entity_type, entity_id)
+            with self.stops.watch(p.name, stop_id):
+                for st in statements:
+                    self.stops.check()
+                    ctx.result, ctx.sources = None, []
+                    result = self._run_statement(p, st, ctx, limit, qid, entity_type, entity_id)
             result.session = {"catalog": ctx.catalog, "schema": ctx.schema}
             return result
         except Exception as e:
-            status, error = "FAILED", str(e)
+            status, error = "CANCELED" if isinstance(e, Stopped) else "FAILED", str(e)
             wrapped = self._wrap(e)
             if wrapped is e:
                 raise

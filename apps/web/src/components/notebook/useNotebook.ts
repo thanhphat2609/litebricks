@@ -18,6 +18,7 @@ export interface CellRun {
   outputs: Output[];
   started_at: string | null;
   ended_at: string | null;
+  cell?: Omit<NbCell, "id">; // the code that ran
 }
 interface Session {
   id: string;
@@ -34,6 +35,7 @@ const URL = "/api/2.0/notebooks";
 const newId = () => Math.random().toString(36).slice(2, 10);
 export const isActive = (r?: CellRun) => r?.status === "QUEUED" || r?.status === "RUNNING";
 const content = (c: Omit<NbCell, "id">) => JSON.stringify([c.kind, c.source, c.name, c.connection]);
+const AUTOSAVE_MS = 1500;
 const strip = (cells: NbCell[]) => cells.map(({ id: _, ...c }) => c);
 
 /** The cells of a notebook file, and the results of the user's session of that notebook. */
@@ -114,12 +116,60 @@ export function useNotebook(path: string) {
   }, [open, active, path, accept]);
 
   const dirty = cells !== null && JSON.stringify(strip(cells)) !== saved;
-  const store = async () => {
-    const body = strip(cellsRef.current);
-    await api.put(URL, { path, cells: body });
-    setSaved(JSON.stringify(body));
-  };
-  const save = () => guard(store);
+  const [saving, setSaving] = useState<"" | "saving" | "failed">("");
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+  const queue = useRef(Promise.resolve());
+  // one after the other, so an older text never lands on top of a newer one
+  const store = useCallback(() => {
+    const next = queue.current.then(async () => {
+      const body = strip(cellsRef.current);
+      const text = JSON.stringify(body);
+      if (text === savedRef.current) return;
+      if (alive.current) setSaving("saving");
+      try {
+        await api.put(URL, { path, cells: body });
+        savedRef.current = text;
+        if (alive.current) {
+          setSaved(text);
+          setSaving("");
+        }
+      } catch (e) {
+        if (alive.current) setSaving("failed");
+        throw e;
+      }
+    });
+    queue.current = next.catch(() => {});
+    return next;
+  }, [path]);
+  /** Save what is not saved yet. False when that failed. */
+  const save = useCallback(async () => {
+    try {
+      await store();
+      return true;
+    } catch (e) {
+      if (alive.current) setError(errMsg(e));
+      return false;
+    }
+  }, [store]);
+  useEffect(() => {
+    if (!dirty) return;
+    // quiet: a check without a name cannot be saved yet while it is being typed; the toolbar says "Not saved"
+    const t = setTimeout(() => store().catch(() => {}), AUTOSAVE_MS);
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [cells, dirty, store]);
+  const loaded = cells !== null;
+  useEffect(() => {
+    if (!loaded) return;
+    return () => {
+      store().catch(() => {}); // the page is left through the menu
+    };
+  }, [loaded, store]);
   const run = (ids?: string[]) =>
     guard(async () => {
       const list = cellsRef.current.filter(
@@ -134,13 +184,22 @@ export function useNotebook(path: string) {
 
   const change = (id: string, patch: Partial<NbCell>) =>
     setCells((l) => l!.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-  const add = (at: number, kind: Kind) =>
-    setCells((l) => [
-      ...l!.slice(0, at),
-      { id: newId(), kind, source: "", name: null, connection: null },
-      ...l!.slice(at),
-    ]);
-  const remove = (id: string) => setCells((l) => l!.filter((c) => c.id !== id));
+  const [removed, setRemoved] = useState<{ cell: NbCell; at: number } | null>(null);
+  const insert = (at: number, cell: NbCell) => setCells((l) => [...l!.slice(0, at), cell, ...l!.slice(at)]);
+  const add = (at: number, kind: Kind, from?: NbCell) => {
+    const id = newId();
+    insert(at, from ? { ...from, id } : { id, kind, source: "", name: null, connection: null });
+    return id;
+  };
+  const remove = (id: string) => {
+    const at = cellsRef.current.findIndex((c) => c.id === id);
+    setRemoved({ cell: cellsRef.current[at], at });
+    setCells((l) => l!.filter((c) => c.id !== id));
+  };
+  const undo = () => {
+    if (removed) insert(removed.at, removed.cell);
+    setRemoved(null);
+  };
   const move = (id: string, by: number) =>
     setCells((l) => {
       const i = l!.findIndex((c) => c.id === id),
@@ -149,5 +208,8 @@ export function useNotebook(path: string) {
       next.splice(i + by, 0, ...next.splice(i, 1));
       return next;
     });
-  return { cells, runs, session, active, dirty, error, save, run, stop, restart, change, add, remove, move };
+  const forget = () => setRemoved(null);
+  const file = { saving, dirty, error, save };
+  const edit = { change, add, remove, move, removed, undo, forget };
+  return { cells, runs, session, active, run, stop, restart, ...file, ...edit };
 }

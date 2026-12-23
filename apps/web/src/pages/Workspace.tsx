@@ -22,7 +22,7 @@ export default function WorkspacePage({ me }: { me: Me }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [dialog, setDialog] = useState<null | DialogKind | "delete">(params.has("new") ? "notebook" : null);
   const [input, setInput] = useState("");
-  const [nbDirty, setNbDirty] = useState(false);
+  const saveNotebook = useRef<(() => Promise<boolean>) | null>(null); // now, without the wait
   const contentRef = useRef(content);
   const currentRef = useRef(current);
   contentRef.current = content;
@@ -31,7 +31,7 @@ export default function WorkspacePage({ me }: { me: Me }) {
   const openFile = async (p: string) => {
     if (
       current &&
-      (nbDirty || (!isNotebook(current) && content !== saved)) &&
+      (isNotebook(current) ? (await saveNotebook.current?.()) === false : content !== saved) &&
       !window.confirm("Discard unsaved changes?")
     )
       return;
@@ -128,6 +128,7 @@ export default function WorkspacePage({ me }: { me: Me }) {
   const baseDir = current ? parentOf(current) : me.home;
   const submit = async () => {
     setErr(null);
+    if ((await saveNotebook.current?.()) === false) return; // before the file gets another name, or a job
     try {
       if (dialog === "file" || dialog === "notebook") {
         const name = dialog === "notebook" && !isNotebook(input) ? input + NB_SUFFIX : input;
@@ -168,6 +169,7 @@ export default function WorkspacePage({ me }: { me: Me }) {
 
   const remove = async () => {
     if (!current) return;
+    await saveNotebook.current?.(); // so that no save comes after the delete and brings the file back
     try {
       await api.del("/api/2.0/workspace", { path: current });
       await load(parentOf(current));
@@ -227,7 +229,7 @@ export default function WorkspacePage({ me }: { me: Me }) {
             </button>
           </Empty>
         ) : isNotebook(current) ? (
-          <Notebook key={current} path={current} actions={actions} onDirty={setNbDirty} />
+          <Notebook key={current} path={current} database={me.database} actions={actions} saveRef={saveNotebook} />
         ) : (
           <>
             <FileToolbar

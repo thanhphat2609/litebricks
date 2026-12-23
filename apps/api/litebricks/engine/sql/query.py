@@ -59,6 +59,7 @@ class QueryRunner:
             con.execute("SET autoinstall_known_extensions=false")
             con.execute("SET autoload_known_extensions=false")
             con.execute("SET lock_configuration=true")
+            self.stops.add(con)
         except Exception:
             con.close()
             raise

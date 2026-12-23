@@ -64,7 +64,7 @@ Every file is listed in the [codemap](docs/architecture/codemap.md).
 
 | I want to… | |
 |---|---|
-| Use it | [Notebooks](docs/guide/notebooks.md), [Jobs](docs/guide/jobs.md), [Data and access](docs/guide/data-and-access.md) |
+| Use it | [Notebooks](docs/guide/notebooks.md), [SQL editor](docs/guide/sql-editor.md), [Jobs](docs/guide/jobs.md), [Data and access](docs/guide/data-and-access.md) |
 | Change it | [Development](docs/getting-started/development.md), [Design system](docs/design/design-system.md), [Decisions](docs/adr/README.md) |
 | Run it | [Settings](docs/operations/settings.md), [Infrastructure](docs/infrastructure/overview.md), [Production](docs/operations/production.md), [Benchmark](docs/operations/benchmark.md) |
 

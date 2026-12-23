@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, CatalogInfo, Me, QueryResult, SchemaInfo } from "../api";
+import { api, CatalogInfo, Me, SchemaInfo } from "../api";
 import CatalogTree from "../components/CatalogTree";
 import CodeEditor, { CodeEditorHandle } from "../components/CodeEditor";
-import { DataGrid, downloadText, errMsg, ErrorBox, Spinner, toCsv } from "../components/ui";
-import { sqlSuggestions } from "../monaco-setup";
+import { Spinner } from "../components/ui";
+import { errorLine } from "../components/errorLine";
+import { known, learnTables } from "../suggestions";
 import Icon from "../components/Icon";
+import Results from "./sql/Results";
+import TabBar from "./sql/TabBar";
+import useRuns from "./sql/useRuns";
+import useTabs from "./sql/useTabs";
 
 const LS = {
   get: (k: string, d: string) => {
@@ -24,29 +29,29 @@ const LS = {
   },
 };
 
-const SAMPLE = `-- Ctrl+Enter runs the selection (or the whole editor)
-SELECT 'hello lakehouse' AS greeting, 42 AS answer;`;
-
 export default function SqlEditorPage({ me }: { me: Me }) {
   const ctx = `lb_ctx:${me.name}`; // per user: two people may share a browser
-  const [params] = useSearchParams();
-  const [sql, setSql] = useState(() => params.get("q") ?? LS.get("lb_sql", SAMPLE));
+  const [params, setParams] = useSearchParams();
+  const { tabs, active, change, select, open, close } = useTabs(me.name, params.get("q"));
+  const { runs, start, stop } = useRuns();
+  const { id: tab, sql } = active;
+  const run = runs[tab];
   const [catalog, setCatalog] = useState(LS.get(`${ctx}:catalog`, me.database));
   const [schema, setSchema] = useState(LS.get(`${ctx}:schema`, me.is_admin ? "default" : "raw"));
   const [catalogs, setCatalogs] = useState<CatalogInfo[]>([]);
   const [schemas, setSchemas] = useState<SchemaInfo[]>([]);
   const [limit, setLimit] = useState(1000);
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<QueryResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [showTree, setShowTree] = useState(true);
   const handle = useRef<CodeEditorHandle | null>(null);
   const insert = useRef<((t: string) => void) | null>(null);
-  const runId = useRef(0);
 
   useEffect(() => {
-    LS.set("lb_sql", sql);
-  }, [sql]);
+    known.results = [];
+    learnTables(catalog || me.database);
+  }, [catalog, me.database]);
+  useEffect(() => {
+    if (params.has("q")) setParams({}, { replace: true }); // it is in a tab now; a reload must not bring it back
+  }, [params, setParams]);
   useEffect(() => {
     LS.set(`${ctx}:catalog`, catalog);
     LS.set(`${ctx}:schema`, schema);
@@ -68,49 +73,42 @@ export default function SqlEditorPage({ me }: { me: Me }) {
       .catch(() => setSchemas([]));
   }, [catalog]);
 
-  const run = async () => {
+  const runQuery = async () => {
     const text = (handle.current?.getSelection() || sql).trim();
     if (!text) return;
-    const id = ++runId.current;
-    setRunning(true);
-    setError(null);
-    try {
-      const r = await api.post<QueryResult>("/api/2.0/sql/statements", {
-        statement: text,
-        catalog: catalog || null,
-        schema: schema || null,
-        row_limit: limit,
-      });
-      if (id !== runId.current) return;
-      setResult(r);
-      if (r.session) {
-        setCatalog(r.session.catalog ?? "");
-        setSchema(r.session.schema ?? "");
-      }
-    } catch (e) {
-      if (id === runId.current) {
-        setError(errMsg(e));
-        setResult(null);
-      }
-    } finally {
-      if (id === runId.current) setRunning(false);
+    const body = { statement: text, catalog: catalog || null, schema: schema || null, row_limit: limit };
+    const r = await start(tab, sql, body);
+    if (r?.session) {
+      setCatalog(r.session.catalog ?? "");
+      setSchema(r.session.schema ?? "");
     }
+    if (r && r.statement_type !== "SELECT") learnTables(catalog || me.database); // it may have made a table
   };
 
   return (
     <div className="sql-page">
+      <TabBar
+        tabs={tabs}
+        active={tab}
+        running={(id) => !!runs[id]?.running}
+        onSelect={select}
+        onOpen={open}
+        onClose={(id) => {
+          stop(id);
+          close(id);
+        }}
+        onRename={(id, name) => change(id, { name })}
+      />
       <div className="toolbar">
-        <button className="primary" onClick={run} disabled={running} title="Ctrl+Enter">
-          {running ? (
-            <>
-              <Spinner /> Running…
-            </>
-          ) : (
-            <>
-              <Icon name="play" size={13} /> Run
-            </>
-          )}
-        </button>
+        {run?.running ? (
+          <button className="danger" onClick={() => stop(tab)} disabled={run.stopping}>
+            <Spinner /> {run.stopping ? "Stopping…" : "Stop"}
+          </button>
+        ) : (
+          <button className="primary" onClick={runQuery} title="Ctrl+Enter">
+            <Icon name="play" size={13} /> Run
+          </button>
+        )}
         <label className="inline">
           Catalog
           <select
@@ -162,7 +160,7 @@ export default function SqlEditorPage({ me }: { me: Me }) {
                 (s.kind === "table" || s.kind === "schema" || s.kind === "catalog") && insert.current?.(s.name)
               }
               onTables={(t) => {
-                sqlSuggestions.tables = t;
+                t.forEach((name) => known.tables.add(name));
               }}
             />
             <p className="hint pad">Click a name to insert it at the cursor.</p>
@@ -171,51 +169,17 @@ export default function SqlEditorPage({ me }: { me: Me }) {
         <div className="sql-main">
           <div className="editor-box">
             <CodeEditor
+              path={`query-${tab}.sql`}
               value={sql}
-              onChange={setSql}
+              onChange={(text) => change(tab, { sql: text })}
               language="sql"
-              onRun={run}
+              onRun={runQuery}
+              errorLine={run?.error && run.text === sql ? errorLine(run.error, sql) : null}
               handleRef={handle}
               insertRef={insert}
             />
           </div>
-          <div className="result-box">
-            <ErrorBox error={error} />
-            {running && !result && (
-              <div className="empty">
-                <Spinner /> Running query…
-              </div>
-            )}
-            {!result && !error && !running && (
-              <div className="empty">
-                Run a query to see results here. Try <code>SHOW CATALOGS</code> or{" "}
-                <code>SHOW TABLES IN main.default</code>.
-              </div>
-            )}
-            {result && (
-              <>
-                <div className="result-bar">
-                  <span className="ok-text">
-                    <Icon name="check" size={14} /> {result.statement_type}
-                  </span>
-                  <span>
-                    {result.row_count.toLocaleString()} row{result.row_count === 1 ? "" : "s"}
-                    {result.truncated ? " (truncated — raise the limit)" : ""}
-                  </span>
-                  {result.rows_affected != null && <span>{result.rows_affected.toLocaleString()} affected</span>}
-                  <span>{result.duration_ms} ms</span>
-                  <span className="grow" />
-                  {result.columns.length > 0 && (
-                    <button onClick={() => downloadText("result.csv", toCsv(result.columns, result.rows))}>
-                      Download CSV
-                    </button>
-                  )}
-                </div>
-                {result.message && <div className="message">{result.message}</div>}
-                <DataGrid columns={result.columns} rows={result.rows} />
-              </>
-            )}
-          </div>
+          <Results run={run} />
         </div>
       </div>
     </div>

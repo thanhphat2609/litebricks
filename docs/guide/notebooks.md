@@ -34,6 +34,20 @@ A task can run twice (a retry, or a worker that died), so replace a day or use `
   `params.setdefault("country", "VN")` in a Python cell; a value set on the job wins. Parameters also work inside `'/Volumes/...'` paths.
 - **Check cells** are queries for bad rows. A check passes when there are none; otherwise it shows the rows and the notebook stops with an error.
 
+## Write code
+
+| Do this | To |
+|---|---|
+| **Ctrl+Enter** (Mac: Cmd) | run the cell |
+| **Shift+Enter** | run the cell and go to the next one; after the last cell a new one is added |
+| type, or **Ctrl+Space** | get suggestions: tables, columns, and results of other cells |
+| **⋯** on a cell | run all above or below, duplicate, change the kind, move, delete |
+
+- The notebook **saves by itself**, a moment after you stop typing. The toolbar says *Saved*, *Saving…* or *Not saved*.
+- **Undo** appears where a cell was deleted, until you delete another one or leave the notebook.
+- After an error, the line it is about is red in the cell.
+- *Changed since it ran* means the result below belongs to older code.
+
 ## Good to know
 
 - Python cells run apart from the server and keep their variables. They can use the internet, but no other database, no storage key and nobody else's files.

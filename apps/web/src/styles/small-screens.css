@@ -109,6 +109,9 @@
   .nb-head {
     flex-wrap: wrap;
   }
+  .nb-head .menu {
+    margin-left: auto;
+  }
   .nb-add {
     opacity: 1;
   }
