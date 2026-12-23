@@ -50,6 +50,11 @@ class Compaction:
         except Exception as e:  # noqa: BLE001
             log.warning("Could not compact %s: %s", full_name, e)
 
+    def old_files(self, full_name: str, hours: int) -> int:
+        """UNCHECKED. How many files ``vacuum`` would remove; removes nothing."""
+        dt = self.open_delta(self.catalog.find_table(full_name))
+        return len(dt.vacuum(retention_hours=hours, dry_run=True, enforce_retention_duration=True))
+
     def vacuum(self, p: Principal, full_name: str, retention_hours: int = 168, dry_run: bool = False) -> dict:
         info = self._modify_access(p, self._norm(full_name))
         files = self.open_delta(info).vacuum(

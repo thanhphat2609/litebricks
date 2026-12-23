@@ -1,5 +1,5 @@
 import { expect, Page, test } from "@playwright/test";
-import { runSql } from "./helpers";
+import { addOldQueries, runSql, signInAsAdmin } from "./helpers";
 
 // Pictures for the docs: `npm run screenshots`. Runs after demo-job.spec.ts, which makes the data they show.
 const OUT = "../../docs/images";
@@ -58,4 +58,14 @@ test("pictures for the docs", async ({ browser }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await shoot("home-phone");
+
+  const wide = await browser.newContext({ viewport: { width: 1280, height: 620 }, deviceScaleFactor: 2 });
+  const admin = await wide.newPage();
+  await signInAsAdmin(admin);
+  addOldQueries(2140);
+  await admin.goto("/admin?tab=Clean-up");
+  await admin.getByRole("button", { name: "Look now" }).click();
+  await admin.getByRole("checkbox", { name: /2,140 queries/ }).check();
+  await admin.waitForTimeout(500);
+  await admin.screenshot({ path: `${OUT}/ui-clean-up.png` });
 });

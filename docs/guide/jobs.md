@@ -14,6 +14,13 @@ Tasks that do not wait for each other run at the same time. Everything is set in
 
 ![A run with its graph and log](../images/ui-run.png)
 
+## When a run fails
+
+The owner of the job sees it on **Home** under *Needs your attention*, and as a number next to **Jobs** in the menu, until they open the run or press *Mark as seen*. If a repair run then succeeds, the alert goes away.
+
+It can also go to a channel in Teams, Slack or Discord. An admin sets it once for all jobs: **Admin > Alerts**, paste the webhook address of the channel, **Save**, **Send a test**.
+A message has the names of the job, its owner and the failed tasks, and a link if `LITEBRICKS_PUBLIC_URL` is set; never data or error texts. If the channel does not answer, LiteBricks tries 5 times and shows the reason in **Admin > Alerts**.
+
 ## Queues
 
 Each task waits in a **queue** (`etl` by default, `heavy` for big ones; choose it per task) until a worker of that queue has a free slot.

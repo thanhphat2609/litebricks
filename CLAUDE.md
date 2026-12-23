@@ -12,6 +12,7 @@ A small, Databricks-like platform (not a library) on one VM, or a master VM and 
 - Every change of a task's state is one transaction in `jobs/queue.py` or `jobs/leases.py`. Results count only from the worker that holds the lease. A task can run twice.
 - The metastore is SQLite or Postgres (`catalog/store.py`). Write SQL that works on both: `ON CONFLICT`, no `INSERT OR ...`, no `MAX(a, b)`; `store.now()` for times that processes compare. Test with `make test-postgres`.
 - Files go through `storage.py` and `filestore.py`, so they work on local disk and on Azure Blob. Test both: `make test` and `make test-azure`.
+- Nothing is deleted by itself: LiteBricks may find old things, a person approves (`upkeep/cleanup.py`). A button that deletes asks first.
 - Colours only in `apps/web/src/styles/tokens.css`. Fields next to each other line up. See `docs/design/design-system.md`.
 - No secrets in code, logs or commits. Placeholders only; only the user sets `PROD_DEPLOY_ENABLED` to `true`.
 - Say what is not tested (real Azure, prod files). Write docs in plain words; many readers do not have English as their first language.

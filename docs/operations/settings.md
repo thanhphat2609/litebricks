@@ -52,7 +52,7 @@ This memory comes on top of the memory of the workers: plan `LB_PYTHON_MEM` time
 |---|---|
 | `LITEBRICKS_AUTH_MODE` | `google`, `email` for the private demo, or `token` (default) |
 | `LITEBRICKS_ADMIN_EMAIL`, `LITEBRICKS_ALLOWED_EMAIL_DOMAINS`, `LITEBRICKS_ALLOWED_EMAILS` | who becomes admin, and who may sign in |
-| `LITEBRICKS_PUBLIC_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for Google, see [Sign-in](sign-in.md) |
+| `LITEBRICKS_PUBLIC_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for Google, see [Sign-in](sign-in.md); alerts also use the public URL for their link |
 | `LITEBRICKS_HOME` (or `--home`) | the data folder, `./lb_data` by default |
 
 ## Several VMs

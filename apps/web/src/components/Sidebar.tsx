@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { getToken, Me } from "../api";
 import { ThemePref } from "../theme";
+import { useAttention } from "../attention";
 import Icon, { IconName, Logo } from "./Icon";
 
 interface NavItem {
@@ -59,6 +60,7 @@ interface Props {
 export default function Sidebar({ me, pref, setPref, onSignOut }: Props) {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
+  const failed = useAttention()?.failed_runs.length ?? 0;
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;
@@ -92,6 +94,11 @@ export default function Sidebar({ me, pref, setPref, onSignOut }: Props) {
               >
                 <Icon name={n.icon} />
                 {n.label}
+                {n.to === "/jobs" && failed > 0 && (
+                  <span className="nav-count" title={`${failed} failed run${failed === 1 ? "" : "s"} to look at`}>
+                    {failed}
+                  </span>
+                )}
               </NavLink>
             ))}
           </div>

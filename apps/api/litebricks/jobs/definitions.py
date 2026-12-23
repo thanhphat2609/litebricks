@@ -3,29 +3,22 @@
 from __future__ import annotations
 
 import json
-import shutil
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
 
 from ..catalog.models import Principal
 from ..catalog.store import utcnow
-from ..config import is_within
 from ..errors import BadRequest, Conflict, NotFound, PermissionDenied
+from . import logs
 from .pipeline import dump_pipeline, parse_pipeline
 from .pipeline import sha as pipeline_sha
 
 
 def _loads(s: str | None, default):
     return json.loads(s) if s else default
-
-
-def _rmtree(path: Path, root: Path) -> None:
-    if path.exists() and is_within(path, root) and path.resolve() != root.resolve():
-        shutil.rmtree(path, ignore_errors=True)
 
 
 class JobDefinitions:
@@ -252,7 +245,5 @@ class JobDefinitions:
         run_ids = [r["id"] for r in self.store.query("SELECT id FROM job_runs WHERE job_id=?", (jid,))]
         self.store.execute("DELETE FROM jobs WHERE id=?", (jid,))
         for rid in run_ids:
-            _rmtree(self.settings.runs_dir / rid, self.settings.runs_dir)
-            if self.settings.storage.remote:
-                self.settings.storage.fs("runs").rmtree(rid)
+            logs.remove(self.settings, rid)
         self.store.audit(p.name, "DELETE_JOB", jid)

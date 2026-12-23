@@ -91,6 +91,7 @@ class TaskQueue(Leases, Load):
                 f" exit_code=NULL, message=NULL, lease=NULL WHERE run_id=? AND task_key IN ({marks})",
                 (run_id, *keys),
             )
+            c.execute("DELETE FROM alerts WHERE run_id=?", (run_id,))
             c.execute(f"DELETE FROM data_checks WHERE run_id=? AND task_key IN ({marks})", (run_id, *keys))
             c.execute(
                 "UPDATE job_runs SET status='PENDING', ended_at=NULL, message=NULL, cancel_requested=0,"
@@ -177,4 +178,8 @@ class TaskQueue(Leases, Load):
             "UPDATE job_runs SET status=?, ended_at=?, message=COALESCE(?, message) WHERE id=?",
             (status, utcnow(), message, run["id"]),
         )
+        c.execute("DELETE FROM alerts WHERE run_id=?", (run["id"],))  # of the run before a repair
+        if status == "FAILED":
+            now = self.store.now()
+            c.execute("INSERT INTO alerts(run_id, created_at, next_at) VALUES (?,?,?)", (run["id"], now, now))
         self._admit(c, run["job_id"])
