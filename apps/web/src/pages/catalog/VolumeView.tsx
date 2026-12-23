@@ -31,6 +31,16 @@ export default function VolumeView({ name, onDeleted }: { name: string; onDelete
       setBusy(false);
     }
   };
+  const [delFile, setDelFile] = useState<string | null>(null);
+  const removeFile = async (path: string) => {
+    setDelFile(null);
+    try {
+      await api.del("/api/2.0/fs", { path });
+      files.reload();
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
   const remove = async () => {
     try {
       await api.del(`/api/2.1/unity-catalog/volumes/${name}`);
@@ -105,15 +115,7 @@ export default function VolumeView({ name, onDeleted }: { name: string; onDelete
                         Download
                       </button>
                     )}
-                    <button
-                      className="link danger-text"
-                      onClick={() =>
-                        api
-                          .del("/api/2.0/fs", { path: f.path })
-                          .then(files.reload)
-                          .catch((e) => setErr(errMsg(e)))
-                      }
-                    >
+                    <button className="link danger-text" onClick={() => setDelFile(f.path)}>
                       Delete
                     </button>
                   </td>
@@ -132,6 +134,15 @@ export default function VolumeView({ name, onDeleted }: { name: string; onDelete
         </>
       )}
       {tab === "Permissions" && <Permissions type="volume" name={name} />}
+      {delFile && (
+        <Confirm
+          danger
+          title="Delete this file?"
+          message={`${delFile} is removed for good.`}
+          onNo={() => setDelFile(null)}
+          onYes={() => removeFile(delFile)}
+        />
+      )}
       {del && (
         <Confirm
           danger

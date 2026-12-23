@@ -30,11 +30,7 @@ test("the sign-in page does not load the code editor", async ({ page }) => {
 
 test("on a phone the menu opens and closes, and pages fit the screen", async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
-  await page.goto("/");
-  await page.getByLabel("email").fill("phoebe@gmail.com");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByLabel("your name").fill("Phoebe");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signIn(page, "Phoebe");
   const menu = page.getByRole("navigation", { name: "Main" });
   await expect(page.locator("h1")).toBeVisible();
   await expect(menu).toBeHidden();

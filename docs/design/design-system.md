@@ -12,10 +12,12 @@ A working tool for long sessions: **calm, simple, Databricks-like**. Dark menu a
 
 ## Rules
 
+The editors work like the ones in Databricks, so people feel at home: run at the left of a cell, language and delete at the right, the same keys. Our own: the engine badge, named results, and no cluster to choose.
+
 - **Say it in words.** "Daily at 02:00", not `0 2 * * *`. "5 min ago", with the exact time on hover.
 - **Show only what is special.** A task box names its queue or retries only when they are not the default.
 - **The engine is always visible**: DuckDB or Polars, on cells, tasks and runs.
-- **Rare actions go in the "⋯" menu**; dangerous ones ask first, or can be undone.
+- **Rare actions go in the "⋯" menu**; **everything that deletes asks first**.
 - **No work gets lost**: notebooks save by themselves, and nothing replaces a text that somebody is writing.
 - **Fields next to each other line up**: labels on one line, boxes of the same height on one line.
 - **Status is text and colour**, never colour alone. Text contrast is at least 4.5:1 in both themes.

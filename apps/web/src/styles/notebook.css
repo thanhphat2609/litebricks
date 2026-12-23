@@ -33,9 +33,6 @@
   width: 150px;
   font-family: var(--mono);
 }
-.nb-head .flip {
-  transform: rotate(180deg);
-}
 .engine {
   font-size: 11px;
   font-weight: 700;
@@ -108,6 +105,43 @@
 .nb-add.always button {
   height: 30px;
   padding: 4px 12px;
+}
+.nb-cell:focus {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: -3px 0 0 var(--focus);
+}
+.nb-cell.drop {
+  border-style: dashed;
+  border-color: var(--focus);
+}
+.grip {
+  display: flex;
+  cursor: grab;
+  color: var(--muted);
+}
+.run-group {
+  display: flex;
+  align-items: center;
+}
+.run-group .menu-btn {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  min-height: 28px;
+}
+.run-group .menu-list {
+  left: 0;
+  right: auto;
+}
+.nb-hidden {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 6px 12px;
 }
 .nb-undo {
   margin-top: 8px;

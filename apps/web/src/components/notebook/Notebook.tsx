@@ -2,8 +2,10 @@ import { Fragment, MutableRefObject, ReactNode, useEffect, useState } from "reac
 import { api } from "../../api";
 import { known, learnTables } from "../../suggestions";
 import Icon from "../Icon";
-import { ErrorBox, Spinner, useAsync } from "../ui";
-import CellView, { Connection, KINDS } from "./CellView";
+import { Confirm, ErrorBox, Modal, Spinner, useAsync } from "../ui";
+import { Connection, KINDS } from "./CellHead";
+import { KEYS, selectCell } from "./cellKeys";
+import CellView from "./CellView";
 import { Kind, useNotebook } from "./useNotebook";
 
 export const NB_SUFFIX = ".nb.py";
@@ -70,6 +72,12 @@ export default function Notebook({
   // which editor gets the cursor; the number makes every request a new one
   const [focus, setFocus] = useState({ id: "", no: 0 });
   const goTo = (id: string) => setFocus((f) => ({ id, no: f.no + 1 }));
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [keys, setKeys] = useState(false);
+  const undo = () => {
+    const id = nb.undo();
+    if (id) setTimeout(() => selectCell(id));
+  };
   if (!nb.cells)
     return (
       <>
@@ -114,7 +122,7 @@ export default function Notebook({
       <div className="nb-cells">
         {nb.cells.map((c, i) => (
           <Fragment key={c.id}>
-            {nb.removed?.at === i && <Undo onUndo={nb.undo} onClose={nb.forget} />}
+            {nb.removed?.at === i && <Undo onUndo={undo} onClose={nb.forget} />}
             <AddCell onAdd={(k) => goTo(nb.add(i, k))} />
             <CellView
               cell={c}
@@ -132,22 +140,65 @@ export default function Notebook({
                 if (c.kind !== "markdown") nb.run([c.id]);
                 goTo(nb.cells![i + 1]?.id ?? nb.add(i + 1, c.kind));
               }}
+              onEdit={() => goTo(c.id)}
+              onAdd={(by, kind) => goTo(nb.add(i + by, kind))}
               onCopy={() => goTo(nb.add(i + 1, c.kind, c))}
               onSave={nb.save}
               onMove={(by) => nb.move(c.id, by)}
-              onRemove={() => nb.remove(c.id)}
+              onDrop={(id) => nb.move(id, i - nb.cells!.findIndex((x) => x.id === id))}
+              onRemove={() => setDeleting(c.id)}
+              onUndo={undo}
             />
           </Fragment>
         ))}
-        {nb.removed && nb.removed.at >= nb.cells.length && <Undo onUndo={nb.undo} onClose={nb.forget} />}
+        {nb.removed && nb.removed.at >= nb.cells.length && <Undo onUndo={undo} onClose={nb.forget} />}
         <AddCell always onAdd={(k) => goTo(nb.add(nb.cells!.length, k))} />
         <p className="hint">
-          <strong>Ctrl+Enter</strong> runs a cell, <strong>Shift+Enter</strong> also goes to the next one. Give a SQL
-          cell a result name to use it in later cells: in Python it is a Polars LazyFrame. SQL cells can read any Polars
-          frame by its name. Read and write tables with SQL. A check is a query for bad rows: any row fails the
-          notebook. <code>:run_date</code> in SQL and <code>params["run_date"]</code> in Python give the day of the run.
+          <button className="link" onClick={() => setKeys(true)}>
+            Keyboard shortcuts
+          </button>
+          {". "}
+          Give a SQL cell a result name to use it in later cells: in Python it is a Polars LazyFrame. SQL cells can read
+          any Polars frame by its name. Read and write tables with SQL. A check is a query for bad rows: any row fails
+          the notebook. <code>:run_date</code> in SQL and <code>params["run_date"]</code> in Python give the day of the
+          run.
         </p>
       </div>
+      {deleting && (
+        <Confirm
+          danger
+          title="Delete this cell?"
+          message="Its code and its result go away. Undo brings it back until you leave the notebook."
+          onNo={() => {
+            setDeleting(null);
+            selectCell(deleting);
+          }}
+          onYes={() => {
+            const at = nb.cells!.findIndex((c) => c.id === deleting);
+            const next = nb.cells![at + 1] ?? nb.cells![at - 1];
+            nb.remove(deleting);
+            setDeleting(null);
+            if (next) setTimeout(() => selectCell(next.id));
+          }}
+        />
+      )}
+      {keys && (
+        <Modal title="Shortcuts" onClose={() => setKeys(false)}>
+          <table className="plain">
+            <tbody>
+              {KEYS.map(([key, what]) => (
+                <tr key={key}>
+                  <td className="nowrap">
+                    <kbd>{key}</kbd>
+                  </td>
+                  <td>{what}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="hint">On a Mac, use Cmd in place of Ctrl.</p>
+        </Modal>
+      )}
     </>
   );
 }

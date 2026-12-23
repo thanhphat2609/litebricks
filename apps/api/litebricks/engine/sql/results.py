@@ -21,6 +21,7 @@ class QueryResult:
     duration_ms: int = 0
     query_id: str = ""
     session: dict | None = None  # updated {catalog, schema} after USE
+    earlier: list[QueryResult] = field(default_factory=list)  # of the statements before the last one
 
     def to_dict(self) -> dict:
         return {
@@ -34,6 +35,7 @@ class QueryResult:
             "rows_affected": self.rows_affected,
             "duration_ms": self.duration_ms,
             "session": self.session,
+            "earlier": [r.to_dict() for r in self.earlier],
         }
 
 

@@ -110,3 +110,19 @@
   font-family: var(--mono);
   font-size: 12.5px;
 }
+.result-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.result-tabs button {
+  padding: 3px 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.result-tabs button.active {
+  border-color: var(--accent);
+  font-weight: 600;
+}

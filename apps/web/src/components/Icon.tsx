@@ -56,6 +56,7 @@ const P: Record<string, string> = {
   moon: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
   system: "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M8 21h8 M12 17v4",
   lineage: "M5 5h4v4H5z M15 15h4v4h-4z M5 15h4v4H5z M9 7h3a3 3 0 0 1 3 3v5 M9 17h6",
+  grip: "M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01",
   key: "M14 10a4 4 0 1 0-7.5 2L3 15.5V19h3.5l.5-1.5h2l.5-2 1-1 .5.5",
 };
 
