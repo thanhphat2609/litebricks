@@ -20,6 +20,7 @@ interface Props {
   onRun?: () => void;
   onRunNext?: () => void;
   onSave?: () => void;
+  onEscape?: () => void; // Esc, when it has nothing to close in the editor
   errorLine?: number | null; // marked in red
   focus?: number; // a new number puts the cursor in this editor
   handleRef?: React.MutableRefObject<CodeEditorHandle | null>;
@@ -38,6 +39,7 @@ export default function CodeEditor({
   onRun,
   onRunNext,
   onSave,
+  onEscape,
   errorLine,
   focus,
   handleRef,
@@ -48,11 +50,13 @@ export default function CodeEditor({
   const runRef = useRef(onRun);
   const nextRef = useRef(onRunNext);
   const saveRef = useRef(onSave);
+  const escapeRef = useRef(onEscape);
   const [editor, setEditor] = useState<Ed | null>(null);
   useEffect(() => {
     runRef.current = onRun;
     nextRef.current = onRunNext;
     saveRef.current = onSave;
+    escapeRef.current = onEscape;
   });
   useEffect(() => {
     if (editor && focus) editor.focus();
@@ -86,6 +90,16 @@ export default function CodeEditor({
       keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
       run: () => saveRef.current?.(),
     });
+    if (onEscape)
+      editor.addAction({
+        id: "lb-escape",
+        label: "Leave the code",
+        keybindings: [monaco.KeyCode.Escape],
+        keybindingContext:
+          "!suggestWidgetVisible && !findWidgetVisible && !parameterHintsVisible && !inSnippetMode" +
+          " && !editorHasSelection && !editorHasMultipleSelections",
+        run: () => escapeRef.current?.(),
+      });
     if (autoHeight) {
       const resize = () => setFit(Math.max(48, editor.getContentHeight()));
       editor.onDidContentSizeChange(resize);

@@ -40,11 +40,16 @@ A task can run twice (a retry, or a worker that died), so replace a day or use `
 |---|---|
 | **Ctrl+Enter** (Mac: Cmd) | run the cell |
 | **Shift+Enter** | run the cell and go to the next one; after the last cell a new one is added |
+| **Esc** | leave the code and select the cell. Then: arrows go to another cell, **Enter** writes in it, **A** / **B** add one above / below, **D D** deletes, **Ctrl+Z** brings a deleted cell back |
 | type, or **Ctrl+Space** | get suggestions: tables, columns, and results of other cells |
-| **⋯** on a cell | run all above or below, duplicate, change the kind, move, delete |
+| the small arrow next to ▶ | run all above, or this and all below |
+| *Language*, at the right | make it a SQL, Python, Check or Text cell |
+| the dots at the left | drag the cell to another place |
+| **⋯** on a cell | hide the code or the result, duplicate, move |
 
 - The notebook **saves by itself**, a moment after you stop typing. The toolbar says *Saved*, *Saving…* or *Not saved*.
-- **Undo** appears where a cell was deleted, until you delete another one or leave the notebook.
+- Deleting a cell **asks first**. *Undo* then brings the last one back until you leave the notebook.
+- **Results** can be searched, sorted (click a column), copied for a spreadsheet, and downloaded as CSV. This works on the rows that are shown.
 - After an error, the line it is about is red in the cell.
 - *Changed since it ran* means the result below belongs to older code.
 

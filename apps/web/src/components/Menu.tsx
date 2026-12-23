@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import Icon from "./Icon";
+import Icon, { IconName } from "./Icon";
 
 export interface MenuItem {
   label: string;
@@ -8,7 +8,15 @@ export interface MenuItem {
 }
 
 /** The "⋯" button: actions that are needed less often. */
-export default function Menu({ items, label = "More actions" }: { items: MenuItem[]; label?: string }) {
+export default function Menu({
+  items,
+  label = "More actions",
+  icon = "more",
+}: {
+  items: MenuItem[];
+  label?: string;
+  icon?: IconName;
+}) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -32,7 +40,7 @@ export default function Menu({ items, label = "More actions" }: { items: MenuIte
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <Icon name="more" size={18} />
+        <Icon name={icon} size={icon === "more" ? 18 : 14} />
       </button>
       {open && (
         <div className="menu-list" role="menu">

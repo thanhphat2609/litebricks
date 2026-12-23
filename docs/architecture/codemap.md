@@ -177,6 +177,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `components/Icon.tsx` | One consistent icon set: 24x24 grid, 1.8px rounded stroke, inherits text colour |
 | `components/Menu.tsx` | The "⋯" button: actions that are needed less often |
 | `components/Permissions.tsx` | The Permissions tab: share, grant, revoke |
+| `components/ResultGrid.tsx` | A result: search, sort, copy, download |
 | `components/Sidebar.tsx` | The main menu. On a small screen it is closed behind a button at the top |
 | `components/ui.tsx` | Shared parts: badges, dialogs, tabs, grids, messages, times |
 
@@ -184,9 +185,12 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 
 | File | What it does |
 |---|---|
-| `components/notebook/CellView.tsx` | One cell: its engine, code, buttons and result |
+| `components/notebook/CellHead.tsx` | The bar on top of a cell: run, engine, name, language, delete |
+| `components/notebook/CellOutput.tsx` | What a cell printed and returned, and how long it ran |
+| `components/notebook/CellView.tsx` | One cell: its bar, code and result |
 | `components/notebook/Markdown.tsx` | Shows text cells; never uses HTML from the text |
 | `components/notebook/Notebook.tsx` | A notebook: toolbar and cells |
+| `components/notebook/cellKeys.ts` | Keys for a selected cell: add, delete, go to another one |
 | `components/notebook/useNotebook.ts` | The cells of a notebook file, and the results of the user's session of that notebook |
 
 ### Pages

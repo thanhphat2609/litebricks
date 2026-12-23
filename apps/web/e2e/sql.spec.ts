@@ -43,3 +43,24 @@ test("Stop ends a long query while another tab goes on", async ({ page }) => {
   await page.getByRole("button", { name: "Close query" }).last().click();
   await expect(page.getByRole("tab")).toHaveText(["Query 1"]);
 });
+
+test("every statement has its result, which can be searched and sorted", async ({ page }) => {
+  await signIn(page, "Rita Result");
+  await runSql(
+    page,
+    "SELECT * FROM (VALUES (2, 'pear'), (10, 'apple'), (NULL, 'fig')) t(amount, fruit); SELECT 5 AS five",
+  );
+  const cells = (column: number) => page.locator(`.result-box tbody td:nth-child(${column + 1})`);
+  await expect(cells(1)).toHaveText(["5"]);
+  await page.getByRole("tab", { name: "1 SELECT" }).click();
+  await expect(cells(2)).toHaveText(["pear", "apple", "fig"]);
+  await page.getByTitle("Sort by amount").click();
+  await expect(cells(1)).toHaveText(["2", "10", "NULL"]);
+  await page.getByTitle("Sort by amount").click();
+  await expect(cells(1)).toHaveText(["10", "2", "NULL"]);
+  await page.getByLabel("Search in the result").fill("PEA");
+  await expect(cells(2)).toHaveText(["pear"]);
+  const file = page.waitForEvent("download");
+  await page.getByRole("button", { name: "CSV" }).click();
+  expect((await file).suggestedFilename()).toBe("result.csv");
+});

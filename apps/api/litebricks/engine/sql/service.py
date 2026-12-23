@@ -65,7 +65,7 @@ class SqlService(Binder, QueryRunner, Ddl, Dml, TableCommands, CatalogCommands):
         ctx: Ctx | None = None,
         stop_id: str | None = None,
     ) -> QueryResult:
-        """Run one or more statements; returns the result of the last one.
+        """Run one or more statements; returns the result of the last one, with the others in ``earlier``.
 
         ``ctx`` keeps USE and frames between calls. ``stops.stop(user, stop_id)`` ends it early.
         """
@@ -83,7 +83,11 @@ class SqlService(Binder, QueryRunner, Ddl, Dml, TableCommands, CatalogCommands):
                 for st in statements:
                     self.stops.check()
                     ctx.result, ctx.sources = None, []
+                    before, begun = result, time.perf_counter()
                     result = self._run_statement(p, st, ctx, limit, qid, entity_type, entity_id)
+                    result.duration_ms = int((time.perf_counter() - begun) * 1000)
+                    if before is not None:
+                        result.earlier, before.earlier = [*before.earlier, before], []
             result.session = {"catalog": ctx.catalog, "schema": ctx.schema}
             return result
         except Exception as e:
@@ -95,7 +99,7 @@ class SqlService(Binder, QueryRunner, Ddl, Dml, TableCommands, CatalogCommands):
         finally:
             ms = int((time.perf_counter() - started) * 1000)
             if result is not None:
-                result.duration_ms, result.query_id = ms, qid
+                result.query_id = qid
             if record:
                 try:
                     stmt_text, err_text = (

@@ -159,6 +159,7 @@ export interface QueryResult {
   message: string | null;
   rows_affected: number | null;
   duration_ms: number;
+  earlier: QueryResult[]; // of the statements before the last one
   session: { catalog: string | null; schema: string | null } | null;
 }
 export interface TaskDef {

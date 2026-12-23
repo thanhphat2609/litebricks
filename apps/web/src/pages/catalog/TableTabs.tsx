@@ -1,5 +1,6 @@
 import { api, ColumnInfo, QueryResult } from "../../api";
-import { DataGrid, Empty, ErrorBox, fmtTime, Spinner, useAsync } from "../../components/ui";
+import ResultGrid from "../../components/ResultGrid";
+import { Empty, ErrorBox, fmtTime, Spinner, useAsync } from "../../components/ui";
 
 export function Columns({ cols }: { cols: ColumnInfo[] }) {
   return (
@@ -37,7 +38,7 @@ export function Sample({ name }: { name: string }) {
   return (
     <>
       <ErrorBox error={r.error} />
-      {r.data && <DataGrid columns={r.data.columns} rows={r.data.rows} />}
+      {r.data && <ResultGrid columns={r.data.columns} rows={r.data.rows} />}
       {r.data && !r.data.rows.length && <Empty>The table is empty.</Empty>}
     </>
   );

@@ -191,95 +191,15 @@ export function Confirm({
     <Modal title={title} onClose={onNo}>
       <p>{message}</p>
       <div className="row end">
-        <button onClick={onNo}>Cancel</button>
+        <button autoFocus onClick={onNo}>
+          Cancel
+        </button>
         <button className={danger ? "danger" : "primary"} onClick={onYes}>
           {danger ? "Delete" : "Confirm"}
         </button>
       </div>
     </Modal>
   );
-}
-
-// ---------------------------------------------------------------- data grid
-const cell = (v: unknown): ReactNode => {
-  if (v === null || v === undefined) return <span className="null">NULL</span>;
-  if (typeof v === "object") return JSON.stringify(v);
-  return String(v);
-};
-
-const isNumeric = (type?: string) =>
-  /^(u?(tiny|small|big|huge)?int(eger|\d+)?|long|short|byte|decimal|numeric|double|float\d*|real)\s*(\(.*\))?$/i.test(
-    type ?? "",
-  );
-
-export function DataGrid({
-  columns,
-  rows,
-  maxRows = 1000,
-}: {
-  columns: { name: string; type?: string }[];
-  rows: unknown[][];
-  maxRows?: number;
-}) {
-  const [all, setAll] = useState(false);
-  const shown = all ? rows : rows.slice(0, maxRows);
-  if (!columns.length) return null;
-  const num = columns.map((c) => isNumeric(c.type));
-  return (
-    <div className="grid-wrap">
-      <table className="grid">
-        <thead>
-          <tr>
-            <th className="rownum">#</th>
-            {columns.map((c, i) => (
-              <th key={i} title={c.type} className={num[i] ? "num" : ""}>
-                {c.name}
-                <small>{c.type}</small>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((r, i) => (
-            <tr key={i}>
-              <td className="rownum">{i + 1}</td>
-              {r.map((v, j) => (
-                <td key={j} className={num[j] || typeof v === "number" ? "num" : ""}>
-                  {cell(v)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {!all && rows.length > maxRows && (
-        <div className="grid-more">
-          Showing first {maxRows.toLocaleString()} of {rows.length.toLocaleString()} rows.{" "}
-          <button className="link" onClick={() => setAll(true)}>
-            Show all
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function toCsv(columns: { name: string }[], rows: unknown[][]): string {
-  const esc = (v: unknown) => {
-    if (v === null || v === undefined) return "";
-    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return [columns.map((c) => esc(c.name)).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n");
-}
-
-export function downloadText(name: string, text: string, mime = "text/csv") {
-  const url = URL.createObjectURL(new Blob([text], { type: mime }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 export function KeyValues({ items }: { items: [string, ReactNode][] }) {

@@ -48,3 +48,9 @@ def test_only_your_own(rt, admin):
     assert rt.sql.stops.stop(admin.name, "q1")
     t.join(5)
     assert "error" in out
+
+
+def test_every_statement_has_a_result(rt, admin):
+    r = rt.sql.execute(admin, "SELECT 1 AS a; SELECT 2 AS b; SELECT 3 AS c").to_dict()
+    assert r["rows"] == [[3]] and [e["rows"] for e in r["earlier"]] == [[[1]], [[2]]]
+    assert all(e["earlier"] == [] for e in r["earlier"])

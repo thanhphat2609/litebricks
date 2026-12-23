@@ -2,6 +2,9 @@ import { expect, Page } from "@playwright/test";
 
 /** Sign in as a new user; every test uses its own people, so tests do not depend on each other. */
 export async function signIn(page: Page, name: string) {
+  // the server allows a few sign-ins per minute from one address; every test person has their own address
+  const byte = () => Math.floor(Math.random() * 256);
+  await page.context().setExtraHTTPHeaders({ "X-Forwarded-For": `10.${byte()}.${byte()}.${byte()}` });
   await page.goto("/");
   await page.getByLabel("email").fill(`${name.toLowerCase().replace(/\s/g, "")}@gmail.com`);
   await page.getByRole("button", { name: "Sign in" }).click();

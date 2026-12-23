@@ -199,6 +199,7 @@ export function useNotebook(path: string) {
   const undo = () => {
     if (removed) insert(removed.at, removed.cell);
     setRemoved(null);
+    return removed?.cell.id;
   };
   const move = (id: string, by: number) =>
     setCells((l) => {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Starts a real server with an empty data folder and email sign-in. Build the UI first: npm run build
-const port = 8199;
+const port = Number(process.env.LB_E2E_PORT ?? 8199);
 process.env.LB_E2E_HOME ??= mkdtempSync(join(tmpdir(), "lb-e2e-"));
 
 export default defineConfig({
