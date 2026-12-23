@@ -16,7 +16,7 @@ def norm_principal(name: str) -> str:
     if n == ACCOUNT_USERS:
         return n
     if not _PRINCIPAL_RE.match(n):
-        raise InvalidName(f"Invalid principal name '{name}'")
+        raise InvalidName(f"The name '{name}' cannot be used: use letters, digits and _ . @ + - without spaces")
     return n
 
 

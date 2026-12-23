@@ -216,6 +216,20 @@ def test_group_grants_apply_transitively(cat, admin):
     assert cat.get_catalog(u, "c1").name == "c1"
 
 
+def test_leaving_a_group_takes_its_grants_away(cat, admin):
+    cat.create_catalog(admin, "c1")
+    cat.create_group("eng")
+    mkuser(cat, "u1")
+    cat.grant(admin, "CATALOG", "c1", "eng", ["USE CATALOG"])
+    cat.add_group_member("eng", "u1")
+    assert cat.list_groups() == {"eng": ["u1"]}
+    cat.remove_group_member("eng", "u1")
+    assert cat.list_groups() == {"eng": []}
+    assert cat.list_catalogs(cat.get_principal("u1")) == []
+    with pytest.raises(NotFound):
+        cat.remove_group_member("eng", "u1")
+
+
 def test_account_users_grant(cat, admin):
     cat.create_catalog(admin, "c1")
     u = mkuser(cat, "u1")

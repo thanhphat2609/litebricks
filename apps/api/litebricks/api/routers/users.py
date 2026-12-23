@@ -140,10 +140,17 @@ def create_user(body: UserCreate, p: Principal = Depends(current_principal), rt:
     return {"name": u.name, "is_admin": u.is_admin}
 
 
+@router.get("/api/2.0/groups")
+def groups(p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
+    _admin(p)
+    return {"groups": [{"name": g, "members": m} for g, m in rt.catalog.list_groups().items()]}
+
+
 @router.post("/api/2.0/groups", status_code=201)
 def create_group(body: GroupCreate, p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
     _admin(p)
     g = rt.catalog.create_group(body.name)
+    rt.store.audit(p.name, "CREATE_GROUP", g.name)
     return {"name": g.name}
 
 
@@ -151,6 +158,14 @@ def create_group(body: GroupCreate, p: Principal = Depends(current_principal), r
 def add_member(group: str, body: MemberAdd, p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
     _admin(p)
     rt.catalog.add_group_member(group, body.member)
+    rt.store.audit(p.name, "ADD_GROUP_MEMBER", group, detail={"member": body.member})
+
+
+@router.delete("/api/2.0/groups/{group}/members/{member}", status_code=204)
+def remove_member(group: str, member: str, p: Principal = Depends(current_principal), rt: Runtime = Depends(get_rt)):
+    _admin(p)
+    rt.catalog.remove_group_member(group, member)
+    rt.store.audit(p.name, "REMOVE_GROUP_MEMBER", group, detail={"member": member})
 
 
 @router.post("/api/2.0/tokens", status_code=201)
