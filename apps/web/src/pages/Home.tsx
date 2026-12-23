@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, Me, Run } from "../api";
 import Icon, { IconName } from "../components/Icon";
 import { Badge, ErrorBox, fmtDuration, Spinner, Time, useAsync } from "../components/ui";
+import NeedsAttention from "./home/NeedsAttention";
 import { fileLabel, listPyObjects } from "./jobs/shared";
 
 const START: { to: string; icon: IconName; title: string; text: string }[] = [
@@ -32,6 +33,7 @@ export default function HomePage({ me }: { me: Me }) {
       <header className="page-head">
         <h1>Hello, {me.display_name || me.name}</h1>
       </header>
+      <NeedsAttention />
       <div className="starts">
         {START.map((s) => (
           <button key={s.to} className="start" onClick={() => nav(s.to)}>

@@ -77,3 +77,30 @@
 .topbar {
   display: none;
 }
+.attention {
+  border: 1px solid var(--err-line);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 4px 14px 8px;
+  margin: 14px 0;
+}
+.attention h3 {
+  margin: 8px 0 2px;
+}
+.attention .row {
+  margin: 0;
+  padding: 5px 0;
+}
+.clean-list {
+  max-height: 320px;
+  overflow: auto;
+}
+.row.wrap.clean-bar {
+  align-items: center;
+}
+.clean-bar select,
+.clean-bar button {
+  height: 34px;
+  box-sizing: border-box;
+}

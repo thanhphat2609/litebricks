@@ -48,6 +48,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `api/routers/system.py` | Health, the audit log, and what this server runs on |
 | `api/routers/tables.py` | Tables and views: list, look at, compact, drop, history and lineage |
 | `api/routers/uc.py` | Unity-Catalog-style endpoints: catalogs, schemas, volumes and permissions |
+| `api/routers/upkeep.py` | What needs a person: failed runs, the alert channel, and the clean-up that waits for a yes |
 | `api/routers/users.py` | Sign-in, users, groups and access tokens |
 | `api/routers/workspace.py` | Workspace files: list, read, write, move and delete |
 
@@ -146,6 +147,16 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `sandbox/docker.py` | The `docker` commands: how a container is locked down, stopped and cleaned up |
 | `sandbox/wire.py` | The messages: JSON, and frames as Arrow |
 
+### Alerts and clean-up
+
+| File | What it does |
+|---|---|
+| `upkeep/service.py` | Runs the two in threads of the server, apart from the queue |
+| `upkeep/alerts.py` | Failed runs: shown to the owner, and sent once to the channel; tried again when that fails |
+| `upkeep/webhook.py` | One message to Teams, Slack or Discord |
+| `upkeep/cleanup.py` | Finds old runs, queries and table files every day; deletes only what an admin approved |
+| `upkeep/values.py` | Small settings that an admin changes in the web app |
+
 ### Workspace files
 
 | File | What it does |
@@ -159,6 +170,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | File | What it does |
 |---|---|
 | `App.tsx` | Pages and their addresses; loads pages with the editor later |
+| `attention.ts` | What needs this person (failed runs, the clean-up), asked every 20 seconds for Home and the menu |
 | `api.ts` | Thin typed client for the LiteBricks REST API |
 | `lazyPage.ts` | A page in its own file, loaded when it is first opened |
 | `main.tsx` | Starts the app and loads the styles in order |
@@ -197,12 +209,16 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 
 | File | What it does |
 |---|---|
-| `pages/Admin.tsx` | Users, audit log and run lineage |
+| `pages/Admin.tsx` | Admin tabs, and the first one: users and the audit log |
+| `pages/admin/AlertsTab.tsx` | Admin: the chat channel that hears about failed runs |
+| `pages/admin/CleanUpTab.tsx` | Admin: the old things that were found, and the yes or no to delete them |
+| `pages/admin/LineageTab.tsx` | Admin: which table came from which run |
 | `pages/Catalog.tsx` | The catalog tree and the chosen object |
 | `pages/Compute.tsx` | Queues, memory, workers and engines |
 | `pages/Connections.tsx` | The list of connections |
 | `pages/History.tsx` | Earlier SQL statements |
 | `pages/Home.tsx` | The first page: start something, or go on with what you did last |
+| `pages/home/NeedsAttention.tsx` | On Home, only when there is something: failed runs, and the clean-up for admins |
 | `pages/Login.tsx` | Sign in with Google, by email or with an access token |
 | `pages/SqlEditor.tsx` | Write and run SQL, download the result |
 | `pages/Workspace.tsx` | Files and notebooks |

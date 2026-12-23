@@ -31,6 +31,21 @@ litebricks --home ./lb_data restore litebricks-20261222-020000.tgz
 
 The newest blobs can be ahead of an older catalog: a table that was made after the backup is then in the storage but not in the catalog.
 
+## Clean up old things
+
+![Clean-up: the list, and the button to approve it](../images/ui-clean-up.png)
+
+Once a day LiteBricks looks for old things and makes a list. **It never deletes by itself**: an admin opens **Admin > Clean-up**, ticks what may go and approves it. When the list is long, Home tells admins about it. *Not now* asks again in a week.
+
+| On the list | What stays |
+|---|---|
+| Runs older than 90 days (or 30, 180, 365), with their logs and data checks | the newest 20 runs of each job, and all that still run |
+| Queries of that age in the query history | |
+| Files that tables have not used for 7 days (`VACUUM`) | the data of today; but a table can no longer be read or restored as it was more than 7 days ago |
+
+Notebooks, volumes, external tables and the audit log are never on the list. The audit log keeps who approved what. Deleting cannot be undone; the storage account can keep deleted files for some days if you turn on soft delete there.
+Clean-up and alerts run in the server (`litebricks serve`), not in the workers.
+
 ## Security
 
 - Permissions are checked for SQL and the API. Python cells run in containers without keys, other people's files, or a way to the storage.

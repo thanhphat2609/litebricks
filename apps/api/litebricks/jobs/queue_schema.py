@@ -23,6 +23,15 @@ CREATE TABLE IF NOT EXISTS data_checks (
     checked_at TEXT NOT NULL,
     PRIMARY KEY (run_id, task_key, name)
 );
+CREATE TABLE IF NOT EXISTS alerts (             -- one for each failed run; see upkeep/alerts.py
+    run_id     TEXT PRIMARY KEY REFERENCES job_runs(id) ON DELETE CASCADE,
+    created_at REAL NOT NULL,
+    seen       INTEGER NOT NULL DEFAULT 0,      -- by the owner, in the web app
+    sent       INTEGER NOT NULL DEFAULT 0,      -- to the channel
+    tries      INTEGER NOT NULL DEFAULT 0,
+    next_at    REAL NOT NULL,
+    error      TEXT
+);
 """
 TASK_COLUMNS = {
     "queue": "TEXT",

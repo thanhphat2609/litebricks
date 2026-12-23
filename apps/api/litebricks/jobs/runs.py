@@ -160,6 +160,17 @@ class JobRuns:
         self.store.audit(p.name, "CANCEL_RUN", rid)
         return self._run(rid)
 
+    def forget_run(self, rid: str, before: str) -> bool:
+        """Remove an old run and its logs; only the clean-up calls this, after an admin said yes. A run that was
+        repaired in the meantime stays.
+        """
+        gone = self.store.execute(
+            "DELETE FROM job_runs WHERE id=? AND status NOT IN ('PENDING','RUNNING') AND ended_at<?", (rid, before)
+        )
+        if gone:
+            logs.remove(self.settings, rid)
+        return bool(gone)
+
     def wait(self, rid: str, timeout: float = 60.0) -> dict:
         """Block until a run is no longer active (tests, SDK, CLI)."""
         deadline = time.monotonic() + timeout

@@ -5,13 +5,14 @@ it and the next attempt can go on writing it anywhere.
 from __future__ import annotations
 
 import logging
+import shutil
 import threading
 import time
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..config import Settings
+from ..config import Settings, is_within
 
 if TYPE_CHECKING:
     from .queue_schema import Claim
@@ -103,3 +104,12 @@ def read(s: Settings, run_id: str, key: str, offset: int) -> dict:
         offset = max(0, min(int(offset), size))
         chunk = data[offset : offset + MAX_CHUNK]
     return {"offset": offset + len(chunk), "text": chunk.decode("utf-8", errors="replace"), "size": size}
+
+
+def remove(s: Settings, run_id: str) -> None:
+    """All logs of a run, on this machine and in the storage."""
+    path, root = s.runs_dir / run_id, s.runs_dir
+    if path.exists() and is_within(path, root) and path.resolve() != root.resolve():
+        shutil.rmtree(path, ignore_errors=True)
+    if s.storage.remote:
+        s.storage.fs("runs").rmtree(run_id)

@@ -1,4 +1,7 @@
 import { expect, Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /** Sign in as a new user; every test uses its own people, so tests do not depend on each other. */
 export async function signIn(page: Page, name: string) {
@@ -22,4 +25,23 @@ export async function runSql(page: Page, sql: string) {
   );
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await (await answer).finished();
+}
+
+const home = process.env.LB_E2E_HOME!;
+
+/** Sign in with the admin token that the server wrote into its data folder. */
+export async function signInAsAdmin(page: Page) {
+  const token = readFileSync(join(home, "admin_token"), "utf-8").trim();
+  await page.addInitScript((t) => localStorage.setItem("lb_token", t), token);
+  await page.goto("/");
+}
+
+/** Queries from long ago, for the clean-up. */
+export function addOldQueries(count: number) {
+  const code = `import sqlite3, sys
+c = sqlite3.connect(sys.argv[1], timeout=20)
+c.executemany("INSERT INTO query_history(id, principal, statement, status, started_at) VALUES (?,?,?,?,?)",
+  [(f"old{i}", "admin", "SELECT 1", "SUCCEEDED", "2020-01-01T00:00:00+00:00") for i in range(int(sys.argv[2]))])
+c.commit()`;
+  execFileSync("python3", ["-c", code, join(home, "metastore.db"), String(count)]);
 }

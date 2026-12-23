@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, Run, TaskRun } from "../../api";
+import { markSeen } from "../../attention";
 import Graph from "../../components/Graph";
 import Icon from "../../components/Icon";
 import { Badge, errMsg, ErrorBox, fmtDuration, KeyValues, Time, useAsync } from "../../components/ui";
@@ -24,6 +25,11 @@ export default function RunDetailPage() {
     const t = setInterval(run.reload, active || !r ? 1000 : 10000);
     return () => clearInterval(t);
   }, [active, r === null, run.reload]);
+
+  const failed = r?.status === "FAILED" ? r.ended_at : null;
+  useEffect(() => {
+    if (failed) markSeen(rid);
+  }, [rid, failed]);
 
   // show the task that matters (failed, else running, else the first) until the user picks one
   const picking = useRef(false);
