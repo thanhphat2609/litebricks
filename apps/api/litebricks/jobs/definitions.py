@@ -106,7 +106,9 @@ class JobDefinitions:
         row = self.store.query_one("SELECT * FROM jobs WHERE id=?", (jid,))
         if row is None:
             raise NotFound(f"Job '{jid}' does not exist")
-        tasks = self.store.query("SELECT * FROM job_tasks WHERE job_id=? ORDER BY position", (jid,))
+        return self._job_of(row, self.store.query("SELECT * FROM job_tasks WHERE job_id=? ORDER BY position", (jid,)))
+
+    def _job_of(self, row, tasks: list) -> dict:
         return {
             "id": row["id"],
             "name": row["name"],
@@ -142,7 +144,7 @@ class JobDefinitions:
 
     def _manageable(self, p: Principal, jid: str) -> dict:
         job = self._job(jid)
-        if not (p.is_admin or job["owner"] in p.names):
+        if not self._may(p, job["owner"]):
             raise PermissionDenied(f"User '{p.name}' cannot access job '{jid}'")
         return job
 
@@ -150,19 +152,22 @@ class JobDefinitions:
         return self._manageable(p, jid)
 
     def list_jobs(self, p: Principal) -> list[dict]:
-        rows = self.store.query("SELECT id FROM jobs ORDER BY created_at DESC")
+        rows = [r for r in self.store.query("SELECT * FROM jobs ORDER BY created_at DESC") if self._may(p, r["owner"])]
+        tasks: dict[str, list] = {}
+        for t in self.store.query("SELECT * FROM job_tasks ORDER BY job_id, position"):
+            tasks.setdefault(t["job_id"], []).append(t)
         out = []
         for r in rows:
-            job = self._job(r["id"])
-            if p.is_admin or job["owner"] in p.names:
-                last = self.store.query_one(
-                    "SELECT id, status, started_at, ended_at FROM job_runs WHERE job_id=?"
-                    " ORDER BY created_at DESC LIMIT 1",
-                    (job["id"],),
-                )
-                job["last_run"] = dict(last) if last else None
-                out.append(job)
+            last = self.store.query_one(
+                "SELECT id, status, started_at, ended_at FROM job_runs WHERE job_id=? ORDER BY created_at DESC LIMIT 1",
+                (r["id"],),
+            )
+            out.append(self._job_of(r, tasks.get(r["id"], [])) | {"last_run": dict(last) if last else None})
         return out
+
+    @staticmethod
+    def _may(p: Principal, owner: str) -> bool:
+        return p.is_admin or owner in p.names
 
     def update_job(self, p: Principal, jid: str, **fields) -> dict:
         job = self._manageable(p, jid)

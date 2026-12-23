@@ -32,6 +32,12 @@
   padding-left: 22px;
 }
 .node .label {
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: inherit;
+  text-align: left;
+  justify-content: flex-start;
   cursor: pointer;
   flex: 1;
   overflow: hidden;
@@ -62,4 +68,7 @@
 .chev:hover:not(:disabled) {
   background: none;
   color: var(--text);
+}
+.node .label:hover:not(:disabled) {
+  background: none;
 }

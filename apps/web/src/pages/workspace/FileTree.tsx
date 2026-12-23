@@ -35,20 +35,20 @@ export default function FileTree({
         <div className={`node ${current === o.path ? "sel" : ""}`} style={{ paddingLeft: 6 + depth * 14 }}>
           {o.type === "DIRECTORY" ? (
             <>
-              <button className="chev" onClick={() => onToggle(o.path)}>
+              <button className="chev" onClick={() => onToggle(o.path)} aria-label="expand">
                 <Icon name={open[o.path] ? "chevronDown" : "chevronRight"} size={14} />
               </button>
-              <span className="label" onClick={() => onToggle(o.path)}>
+              <button className="label" onClick={() => onToggle(o.path)}>
                 <Icon name="workspace" size={16} /> {o.name}
-              </span>
+              </button>
             </>
           ) : (
             <>
               <span className="chev" />
-              <span className="label" onClick={() => onOpen(o.path)}>
+              <button className="label" onClick={() => onOpen(o.path)}>
                 <Icon name={iconOf(o.name)} size={16} />{" "}
                 {isNotebook(o.name) ? o.name.slice(0, -NB_SUFFIX.length) : o.name}
-              </span>
+              </button>
             </>
           )}
         </div>

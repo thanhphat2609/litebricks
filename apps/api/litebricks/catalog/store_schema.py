@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS query_history (
     started_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_qh_started ON query_history(started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_qh_principal ON query_history(principal, started_at DESC);
 
 CREATE TABLE IF NOT EXISTS tokens (
     token_hash  TEXT PRIMARY KEY,

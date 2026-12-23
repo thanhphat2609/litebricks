@@ -96,9 +96,6 @@ class LocalFS:
         d.parent.mkdir(parents=True, exist_ok=True)
         self._p(src).rename(d)
 
-    def local_path(self, rel) -> Path:
-        return self._p(rel)
-
     def sync_down(self, rel, local_dir: Path) -> None:
         raise NotImplementedError("local store is already local")
 

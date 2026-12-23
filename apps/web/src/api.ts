@@ -224,7 +224,7 @@ export interface TaskRun {
   python_memory: number | null;
   checks: { name: string; bad_rows: number }[];
 }
-export interface LineageTask extends TaskRun {
+interface LineageTask extends TaskRun {
   reads: string[];
   writes: string[];
   cells: { cell: string; reads: string[]; writes: string[] }[];
@@ -253,11 +253,14 @@ export interface Run {
   started_at: string | null;
   ended_at: string | null;
   message: string | null;
-  tasks: TaskRun[];
-  definition: TaskDef[];
   repairs: number;
   yaml_path: string | null;
   yaml_sha: string | null;
+}
+/** One run; the lists of runs come without the tasks. */
+export interface RunDetail extends Run {
+  tasks: TaskRun[];
+  definition: TaskDef[];
 }
 export interface WsObject {
   name: string;

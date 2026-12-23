@@ -62,7 +62,7 @@ export default function AlertsTab() {
               autoComplete="off"
               aria-label="Webhook address"
               placeholder="https://… (the webhook address of the channel)"
-              size={46}
+              className="wide-input"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
             />

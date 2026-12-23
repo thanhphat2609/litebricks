@@ -10,7 +10,7 @@ interface State {
   active: string;
 }
 
-export const SAMPLE = `-- Ctrl+Enter runs the selection (or the whole editor)
+const SAMPLE = `-- Ctrl+Enter runs the selection (or the whole editor)
 SELECT 'hello lakehouse' AS greeting, 42 AS answer;`;
 export const isBlank = (t: QueryTab) => !t.sql.trim() || t.sql === SAMPLE;
 

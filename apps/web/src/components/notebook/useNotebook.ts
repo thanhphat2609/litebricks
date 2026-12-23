@@ -102,6 +102,7 @@ export function useNotebook(path: string) {
     if (!open) return;
     const t = setInterval(
       () => {
+        if (document.hidden) return;
         const s = sessionRef.current;
         api
           .get<State>(`${URL}/state`, { path, session: s?.id, since: s?.rev })

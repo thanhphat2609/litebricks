@@ -1,10 +1,9 @@
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api, HistoryRow } from "../api";
 import Icon from "../components/Icon";
 import { Badge, ErrorBox, Spinner, Time, useAsync } from "../components/ui";
 
 export default function HistoryPage() {
-  const nav = useNavigate();
   const h = useAsync(() => api.get<{ queries: HistoryRow[] }>("/api/2.0/sql/history", { limit: 200 }), []);
   return (
     <div className="page">
@@ -30,17 +29,14 @@ export default function HistoryPage() {
           </thead>
           <tbody>
             {h.data.queries.map((q) => (
-              <tr
-                key={q.id}
-                className="click"
-                onClick={() => nav(`/sql?q=${encodeURIComponent(q.statement)}`)}
-                title="Open in SQL editor"
-              >
+              <tr key={q.id}>
                 <td>
                   <Badge status={q.status} />
                 </td>
                 <td className="stmt">
-                  <code>{q.statement.length > 140 ? q.statement.slice(0, 140) + "…" : q.statement}</code>
+                  <Link to={`/sql?q=${encodeURIComponent(q.statement)}`} title="Open in SQL editor">
+                    <code>{q.statement.length > 140 ? q.statement.slice(0, 140) + "…" : q.statement}</code>
+                  </Link>
                   {q.error && <div className="err-line">{q.error}</div>}
                 </td>
                 <td>{q.principal}</td>

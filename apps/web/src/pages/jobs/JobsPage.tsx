@@ -1,31 +1,29 @@
-import { useEffect } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, Job, Run } from "../../api";
 import Icon from "../../components/Icon";
-import { Badge, Empty, errMsg, ErrorBox, Spinner, Time, useAsync } from "../../components/ui";
+import { Badge, Empty, errMsg, ErrorBox, Spinner, Time, useAsync, usePoll } from "../../components/ui";
 import { cronText } from "./cron";
 import JobsHead from "./JobsHead";
 
 export default function JobsPage() {
   const nav = useNavigate();
+  const [err, setErr] = useState<string | null>(null);
   const jobs = useAsync(() => api.get<{ jobs: Job[] }>("/api/2.1/jobs"), []);
-  useEffect(() => {
-    const t = setInterval(jobs.reload, 5000);
-    return () => clearInterval(t);
-  }, [jobs.reload]);
+  usePoll(jobs.reload, 5000);
   const runNow = async (id: string) => {
     try {
       const r = await api.post<Run>(`/api/2.1/jobs/${id}/run-now`, { parameters: {} });
       nav(`/jobs/runs/${r.id}`);
     } catch (e) {
-      alert(errMsg(e));
+      setErr(errMsg(e));
     }
   };
   return (
     <div className="page">
       <JobsHead active="Jobs" />
       <p className="hint">A job runs one or more notebooks in the order you choose, by hand or on a schedule.</p>
-      <ErrorBox error={jobs.error} />
+      <ErrorBox error={err ?? jobs.error} />
       {jobs.loading && !jobs.data && <Spinner />}
       {jobs.data && (
         <table className="plain">

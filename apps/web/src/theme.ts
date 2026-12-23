@@ -13,15 +13,14 @@ const read = (): ThemePref => {
   }
 };
 const systemDark = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-export const resolve = (pref: ThemePref): "light" | "dark" =>
-  pref === "system" ? (systemDark() ? "dark" : "light") : pref;
+const resolve = (pref: ThemePref): "light" | "dark" => (pref === "system" ? (systemDark() ? "dark" : "light") : pref);
 
 export function applyTheme(pref: ThemePref = read()) {
   document.documentElement.dataset.theme = resolve(pref);
   document.documentElement.style.colorScheme = resolve(pref);
 }
 
-export function setThemePref(pref: ThemePref) {
+function setThemePref(pref: ThemePref) {
   try {
     pref === "system" ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, pref);
   } catch {

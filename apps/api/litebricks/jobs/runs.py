@@ -16,6 +16,19 @@ from .definitions import _loads
 from .queue_schema import RUN_ACTIVE
 
 MAX_WAITING_RUNS = 200  # per job
+_RUNS = "SELECT r.*, j.name AS job_name FROM job_runs r JOIN jobs j ON j.id = r.job_id"
+_TASK_FIELDS = (
+    *("task_key", "status", "attempt", "started_at", "ended_at", "exit_code", "message", "script_path", "script_sha"),
+    *("host", "worker", "queue", "engines", "wait_seconds", "sql_memory", "python_memory"),
+)
+
+
+def _head(row) -> dict:
+    """A run without its tasks."""
+    d = {k: v for k, v in dict(row).items() if k not in ("rowid", "definition")}
+    d["cancel_requested"] = bool(d["cancel_requested"])
+    d["parameters"] = _loads(d["parameters"], {})
+    return d
 
 
 class JobRuns:
@@ -79,53 +92,35 @@ class JobRuns:
         return next(t for t in run["definition"] if t["task_key"] == key)
 
     def _run(self, rid: str) -> dict:
-        row = self.store.query_one(
-            "SELECT r.*, j.name AS job_name FROM job_runs r JOIN jobs j ON j.id = r.job_id WHERE r.id=?", (rid,)
-        )
-        if row is None:
+        found = self._runs([rid])
+        if not found:
             raise NotFound(f"Run '{rid}' does not exist")
-        tasks = self.store.query("SELECT * FROM task_runs WHERE run_id=?", (rid,))
-        d = dict(row)
-        d.pop("rowid", None)
-        definition = _loads(d.pop("definition"), {"tasks": []})
-        order = {t["task_key"]: i for i, t in enumerate(definition["tasks"])}
-        d["cancel_requested"] = bool(d["cancel_requested"])
-        d["parameters"] = _loads(d["parameters"], {})
-        d["definition"] = definition["tasks"]  # the graph as it was when the run started
-        checks: dict[str, list[dict]] = {}
+        return found[0]
+
+    def _runs(self, ids: list[str]) -> list[dict]:
+        """These runs with their tasks, in the order of ``ids``."""
+        if not ids:
+            return []
+        marks = ",".join("?" * len(ids))
+        checks: dict[tuple, list[dict]] = {}
         for r in self.store.query(
-            "SELECT task_key, name, bad_rows FROM data_checks WHERE run_id=? ORDER BY checked_at, name", (rid,)
+            f"SELECT run_id, task_key, name, bad_rows FROM data_checks WHERE run_id IN ({marks})"
+            " ORDER BY checked_at, name",
+            ids,
         ):
-            checks.setdefault(r["task_key"], []).append({"name": r["name"], "bad_rows": r["bad_rows"]})
-        d["tasks"] = sorted(
-            (
-                {
-                    k: t[k]
-                    for k in (
-                        "task_key",
-                        "status",
-                        "attempt",
-                        "started_at",
-                        "ended_at",
-                        "exit_code",
-                        "message",
-                        "script_path",
-                        "script_sha",
-                        "host",
-                        "worker",
-                        "queue",
-                        "engines",
-                        "wait_seconds",
-                        "sql_memory",
-                        "python_memory",
-                    )
-                }
-                | {"checks": checks.get(t["task_key"], [])}
-                for t in tasks
-            ),
-            key=lambda t: order.get(t["task_key"], 0),
-        )
-        return d
+            checks.setdefault((r["run_id"], r["task_key"]), []).append({"name": r["name"], "bad_rows": r["bad_rows"]})
+        tasks: dict[str, list[dict]] = {}
+        for t in self.store.query(f"SELECT * FROM task_runs WHERE run_id IN ({marks})", ids):
+            task = {k: t[k] for k in _TASK_FIELDS} | {"checks": checks.get((t["run_id"], t["task_key"]), [])}
+            tasks.setdefault(t["run_id"], []).append(task)
+        runs = {}
+        for row in self.store.query(f"{_RUNS} WHERE r.id IN ({marks})", ids):
+            d = _head(row)
+            d["definition"] = _loads(row["definition"], {"tasks": []})["tasks"]  # the graph when the run started
+            order = {t["task_key"]: i for i, t in enumerate(d["definition"])}
+            d["tasks"] = sorted(tasks.get(d["id"], []), key=lambda t: order.get(t["task_key"], 0))
+            runs[d["id"]] = d
+        return [runs[i] for i in ids if i in runs]
 
     def get_run(self, p: Principal, rid: str) -> dict:
         run = self._run(rid)
@@ -133,24 +128,30 @@ class JobRuns:
         return run
 
     def list_runs(self, p: Principal, jid: str | None = None, limit: int = 50) -> list[dict]:
+        """The newest runs that this person may see, without their tasks: pages ask for this list again and again."""
         limit = max(1, min(int(limit), 500))
         if jid:
             self._manageable(p, jid)
-            rows = self.store.query(
-                "SELECT id FROM job_runs WHERE job_id=? ORDER BY created_at DESC LIMIT ?", (jid, limit)
-            )
+            where, values = "WHERE r.job_id=?", (jid,)
         else:
-            rows = self.store.query("SELECT id FROM job_runs ORDER BY created_at DESC LIMIT ?", (limit * 4,))
-        out = []
-        for r in rows:
-            run = self._run(r["id"])
-            if p.is_admin or self._job_owner(run["job_id"]) in p.names:
-                out.append(run)
-        return out[:limit]
+            where, values = self._mine(p)
+        return [
+            _head(r) for r in self.store.query(f"{_RUNS} {where} ORDER BY r.created_at DESC LIMIT ?", (*values, limit))
+        ]
 
-    def _job_owner(self, jid: str) -> str | None:
-        row = self.store.query_one("SELECT owner FROM jobs WHERE id=?", (jid,))
-        return row["owner"] if row else None
+    def count_active(self, p: Principal) -> int:
+        where, values = self._mine(p)
+        return self.store.query_one(
+            f"SELECT COUNT(*) n FROM job_runs r JOIN jobs j ON j.id=r.job_id {where or 'WHERE 1=1'}"
+            " AND r.status IN ('PENDING','RUNNING')",
+            values,
+        )["n"]
+
+    @staticmethod
+    def _mine(p: Principal) -> tuple[str, tuple]:
+        if p.is_admin:
+            return "", ()
+        return f"WHERE j.owner IN ({','.join('?' * len(p.names))})", tuple(p.names)
 
     def cancel_run(self, p: Principal, rid: str) -> dict:
         run = self.get_run(p, rid)
@@ -203,38 +204,32 @@ class JobRuns:
             ids = [
                 r["id"] for r in self.store.query("SELECT id FROM job_runs ORDER BY created_at DESC LIMIT ?", (limit,))
             ]
+        rows: dict[tuple, list] = {}
+        for r in self.store.query(
+            "SELECT run_id, task_key, cell, source, target FROM lineage"
+            f" WHERE run_id IN ({','.join('?' * len(ids)) or 'NULL'}) ORDER BY id",
+            ids,
+        ):
+            rows.setdefault((r["run_id"], r["task_key"]), []).append(r)
         out = []
-        for rid in ids:
-            run = self._run(rid)
+        for run in self._runs(ids):
             for t in run["tasks"]:
-                t["reads"] = [
-                    r["source"]
-                    for r in self.store.query(
-                        "SELECT DISTINCT source FROM lineage WHERE run_id=? AND task_key=? AND source != ''"
-                        " ORDER BY source",
-                        (rid, t["task_key"]),
-                    )
-                ]
-                t["writes"] = [
-                    r["target"]
-                    for r in self.store.query(
-                        "SELECT DISTINCT target FROM lineage WHERE run_id=? AND task_key=? ORDER BY target",
-                        (rid, t["task_key"]),
-                    )
-                ]
-                t["cells"] = self._cells(rid, t["task_key"])
+                mine = rows.get((run["id"], t["task_key"]), [])
+                t["reads"] = sorted({r["source"] for r in mine if r["source"]})
+                t["writes"] = sorted({r["target"] for r in mine if r["target"] is not None})
+                t["cells"] = self._cells(mine)
             run.pop("parameters", None)
             run.pop("definition", None)
             out.append(run)
         return out
 
-    def _cells(self, rid: str, key: str) -> list[dict]:
+    @staticmethod
+    def _cells(rows: list) -> list[dict]:
         """What each cell of a notebook task read and wrote."""
         cells: dict[str, dict] = {}
-        for r in self.store.query(
-            "SELECT cell, source, target FROM lineage WHERE run_id=? AND task_key=? AND cell IS NOT NULL ORDER BY id",
-            (rid, key),
-        ):
+        for r in rows:
+            if r["cell"] is None:
+                continue
             c = cells.setdefault(r["cell"], {"cell": r["cell"], "reads": [], "writes": []})
             for side, name in (("reads", r["source"]), ("writes", r["target"])):
                 if name and name not in c[side]:

@@ -14,8 +14,7 @@ body {
   background: var(--bg);
 }
 code,
-pre,
-.mono {
+pre {
   font-family: var(--mono);
   font-size: 12.5px;
 }

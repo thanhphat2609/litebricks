@@ -97,9 +97,9 @@ export default function CatalogTree({ selected, onSelect, refreshKey = 0, mine, 
               <button className="chev" onClick={() => toggle(c.name, "catalog")} aria-label="expand">
                 <Icon name={open[c.name] ? "chevronDown" : "chevronRight"} size={14} />
               </button>
-              <span className="label" onClick={() => onSelect({ kind: "catalog", name: c.name })}>
+              <button className="label" onClick={() => onSelect({ kind: "catalog", name: c.name })}>
                 <Icon name="catalog" size={16} /> {c.name}
-              </span>
+              </button>
             </div>
             {open[c.name] &&
               (kids[c.name]?.schemas ?? []).map((s) => (
@@ -112,9 +112,9 @@ export default function CatalogTree({ selected, onSelect, refreshKey = 0, mine, 
                     <button className="chev" onClick={() => toggle(s.full_name, "schema")} aria-label="expand">
                       <Icon name={open[s.full_name] ? "chevronDown" : "chevronRight"} size={14} />
                     </button>
-                    <span className="label" onClick={() => onSelect({ kind: "schema", name: s.full_name })}>
+                    <button className="label" onClick={() => onSelect({ kind: "schema", name: s.full_name })}>
                       <Icon name="schema" size={16} /> {s.name}
-                    </span>
+                    </button>
                   </div>
                   {open[s.full_name] && (
                     <div className="indent">
@@ -124,12 +124,12 @@ export default function CatalogTree({ selected, onSelect, refreshKey = 0, mine, 
                           className={`node leaf ${sel(selected, "table", t.full_name) ? "sel" : ""}`}
                           role="treeitem"
                         >
-                          <span
+                          <button
                             className="label"
                             onClick={() => onSelect({ kind: "table", name: t.full_name, tableType: t.table_type })}
                           >
                             <Icon name={t.table_type === "VIEW" ? "view" : "table"} size={16} /> {t.name}
-                          </span>
+                          </button>
                         </div>
                       ))}
                       {(kids[s.full_name]?.volumes ?? []).map((v) => (
@@ -138,9 +138,9 @@ export default function CatalogTree({ selected, onSelect, refreshKey = 0, mine, 
                           className={`node leaf ${sel(selected, "volume", v.full_name) ? "sel" : ""}`}
                           role="treeitem"
                         >
-                          <span className="label" onClick={() => onSelect({ kind: "volume", name: v.full_name })}>
+                          <button className="label" onClick={() => onSelect({ kind: "volume", name: v.full_name })}>
                             <Icon name="volume" size={16} /> {v.name}
-                          </span>
+                          </button>
                         </div>
                       ))}
                       {kids[s.full_name] && !kids[s.full_name].tables?.length && !kids[s.full_name].volumes?.length && (
