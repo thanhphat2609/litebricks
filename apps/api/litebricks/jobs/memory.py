@@ -6,8 +6,6 @@ import os
 import re
 from pathlib import Path
 
-MIB = 1024 * 1024
-
 
 def _read(path: str, key: str) -> int | None:
     try:

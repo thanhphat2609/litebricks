@@ -119,7 +119,7 @@ class TableCommands:
             statement_type="VACUUM", message=f"{'Would delete' if dry else 'Deleted'} {r['files']} file(s) from {fn}"
         )
 
-    def _cmd_restore(self, p, ctx, name, by_version, by_ts, value):
+    def _cmd_restore(self, p, ctx, name, by_version, _by_time, value):
         fn = self._qualify(name, ctx, 3, "table")
         v: int | str = int(value) if by_version else _sqlstr(value[1:-1])
         r = self.tables.restore(p, fn, v)

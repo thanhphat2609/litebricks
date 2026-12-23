@@ -1,10 +1,21 @@
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, Job, Run } from "../../api";
 import Graph from "../../components/Graph";
 import Icon from "../../components/Icon";
 import Menu from "../../components/Menu";
-import { Badge, Confirm, errMsg, ErrorBox, fmtDuration, KeyValues, Modal, Time, useAsync } from "../../components/ui";
+import {
+  Badge,
+  Confirm,
+  errMsg,
+  ErrorBox,
+  fmtDuration,
+  KeyValues,
+  Modal,
+  Time,
+  useAsync,
+  usePoll,
+} from "../../components/ui";
 import ParamRows, { fromParams, Param, today, toParams } from "./ParamRows";
 import { cronText } from "./cron";
 import { ACTIVE, triggerLabel } from "./shared";
@@ -20,10 +31,7 @@ export default function JobDetailPage() {
   const [params, setParams] = useState<Param[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const active = (runs.data?.runs ?? []).some((r) => ACTIVE.includes(r.status));
-  useEffect(() => {
-    const t = setInterval(runs.reload, active ? 1500 : 6000);
-    return () => clearInterval(t);
-  }, [active, runs.reload]);
+  usePoll(runs.reload, active ? 1500 : 6000);
 
   const run = async (parameters: Record<string, unknown>) => {
     try {

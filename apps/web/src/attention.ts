@@ -31,7 +31,7 @@ export function useAttention(): Attention | null {
     listeners.add(setNow);
     if (listeners.size === 1) {
       refreshAttention();
-      timer = setInterval(refreshAttention, 20000);
+      timer = setInterval(() => document.hidden || refreshAttention(), 20000);
     }
     return () => {
       listeners.delete(setNow);

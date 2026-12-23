@@ -68,6 +68,6 @@ def compute(p: Principal = Depends(current_principal), rt: Runtime = Depends(get
         **status,
         "machines": machines,
         "heaviest": rt.jobs.queue.heaviest(None if p.is_admin else list(p.names)),
-        "active_runs": len([r for r in rt.jobs.list_runs(p, None, 200) if r["status"] in ("PENDING", "RUNNING")]),
+        "active_runs": rt.jobs.count_active(p),
         "data_home": str(s.home) if p.is_admin else None,
     }

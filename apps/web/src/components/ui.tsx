@@ -8,7 +8,7 @@ export const fmtTime = (s: string | null | undefined) => {
   return isNaN(d.getTime()) ? s : d.toLocaleString();
 };
 /** "5 min ago", "in 3 h"; a plain date when it is more than a week away. */
-export const fmtAgo = (s: string, now = Date.now()) => {
+const fmtAgo = (s: string, now = Date.now()) => {
   const ms = new Date(s).getTime() - now,
     min = Math.abs(ms) / 60000;
   if (isNaN(ms)) return s;
@@ -73,6 +73,19 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
     run();
   }, [run]);
   return { data, error, loading, reload: run, setData };
+}
+
+/** Ask again every `ms`, but not while nobody looks at the page; at once when they come back. */
+export function usePoll(fn: () => void, ms: number) {
+  useEffect(() => {
+    const t = setInterval(() => document.hidden || fn(), ms);
+    const back = () => document.hidden || fn();
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [fn, ms]);
 }
 
 // ---------------------------------------------------------------- small components

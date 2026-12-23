@@ -104,3 +104,8 @@
   height: 34px;
   box-sizing: border-box;
 }
+.wide-input {
+  width: 380px;
+  max-width: 100%;
+  box-sizing: border-box;
+}

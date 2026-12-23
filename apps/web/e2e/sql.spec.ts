@@ -23,7 +23,7 @@ test("Stop ends a long query while another tab goes on", async ({ page }) => {
   await page.goto(`/sql?q=${encodeURIComponent(LONG)}`);
   await expect(page.locator(".view-lines")).toContainText("range");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(loading )?Stop$/ })).toBeVisible();
 
   await page.getByRole("button", { name: "New query" }).click();
   await page.locator(".monaco-editor").first().click();
@@ -32,7 +32,7 @@ test("Stop ends a long query while another tab goes on", async ({ page }) => {
   await expect(page.locator(".result-box tbody td").last()).toHaveText("7");
 
   await page.getByRole("tab", { name: "Query 1" }).click();
-  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("button", { name: /^(loading )?Stop$/ }).click();
   await expect(page.locator(".result-box")).toContainText("Query stopped");
   await page.getByRole("tab", { name: "Query 2" }).click();
   await expect(page.locator(".result-box tbody td").last()).toHaveText("7");

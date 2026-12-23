@@ -49,7 +49,7 @@ function columnsOf(name: string): Promise<string[]> {
 
 const SOURCE = /\b(?:from|join|using|into|update)\s+([\w.]+)(?:\s+(?:as\s+)?(\w+))?/gi;
 /** The tables and results a statement names, each with its alias. */
-export function sourcesOf(sql: string): { name: string; alias: string }[] {
+function sourcesOf(sql: string): { name: string; alias: string }[] {
   return [...sql.matchAll(SOURCE)].map((m) => ({ name: m[1], alias: m[2] ?? "" }));
 }
 

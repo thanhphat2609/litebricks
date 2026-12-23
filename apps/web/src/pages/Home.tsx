@@ -1,8 +1,7 @@
-import { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, Me, Run } from "../api";
 import Icon, { IconName } from "../components/Icon";
-import { Badge, ErrorBox, fmtDuration, Spinner, Time, useAsync } from "../components/ui";
+import { Badge, ErrorBox, fmtDuration, Spinner, Time, useAsync, usePoll } from "../components/ui";
 import NeedsAttention from "./home/NeedsAttention";
 import { fileLabel, listPyObjects } from "./jobs/shared";
 
@@ -24,10 +23,7 @@ export default function HomePage({ me }: { me: Me }) {
     [me.name],
   );
   const runs = useAsync(() => api.get<{ runs: Run[] }>("/api/2.1/jobs/runs", { limit: 8 }), []);
-  useEffect(() => {
-    const t = setInterval(runs.reload, 8000);
-    return () => clearInterval(t);
-  }, [runs.reload]);
+  usePoll(runs.reload, 8000);
   return (
     <div className="page">
       <header className="page-head">

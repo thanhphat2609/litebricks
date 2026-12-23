@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, Run, TaskRun } from "../../api";
+import { api, RunDetail, TaskRun } from "../../api";
 import { markSeen } from "../../attention";
 import Graph from "../../components/Graph";
 import Icon from "../../components/Icon";
-import { Badge, errMsg, ErrorBox, fmtDuration, KeyValues, Time, useAsync } from "../../components/ui";
+import { Badge, errMsg, ErrorBox, fmtDuration, KeyValues, Time, useAsync, usePoll } from "../../components/ui";
 import { ACTIVE, Engines, fileLabel, TaskMemory, triggerLabel } from "./shared";
 import { Name } from "./TaskBox";
 
@@ -12,7 +12,7 @@ const bad = (t: TaskRun) => t.checks.filter((c) => c.bad_rows > 0).length;
 
 export default function RunDetailPage() {
   const { rid = "" } = useParams();
-  const run = useAsync(() => api.get<Run>(`/api/2.1/jobs/runs/${rid}`), [rid]);
+  const run = useAsync(() => api.get<RunDetail>(`/api/2.1/jobs/runs/${rid}`), [rid]);
   const [task, setTask] = useState<string | null>(null);
   const [log, setLog] = useState("");
   const offset = useRef(0);
@@ -21,10 +21,7 @@ export default function RunDetailPage() {
   const r = run.data;
   const active = !!r && ACTIVE.includes(r.status);
 
-  useEffect(() => {
-    const t = setInterval(run.reload, active || !r ? 1000 : 10000);
-    return () => clearInterval(t);
-  }, [active, r === null, run.reload]);
+  usePoll(run.reload, active || !r ? 1000 : 10000);
 
   const failed = r?.status === "FAILED" ? r.ended_at : null;
   useEffect(() => {
@@ -65,7 +62,7 @@ export default function RunDetailPage() {
       }
     };
     pull();
-    const t = setInterval(pull, active ? 1000 : 4000);
+    const t = setInterval(() => document.hidden || pull(), active ? 1000 : 4000);
     return () => {
       stop = true;
       clearInterval(t);

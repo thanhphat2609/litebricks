@@ -24,6 +24,8 @@ The editors work like the ones in Databricks, so people feel at home: run at the
 - **Empty lists say what to do next.**
 - **Numbers line up on the right** in result grids.
 - **Phone**: below 800 px the menu folds away and nothing makes the page scroll sideways; a browser test checks this.
+- **Everything works with the keyboard**: what can be clicked is a button or a link.
+- **A page that nobody looks at asks for nothing**: ask again and again only with `usePoll` (`components/ui.tsx`), and keep such lists small.
 - **First load stays small**: pages with the code editor are loaded when they are opened (`lazyPage.ts`); a browser test checks this.
 
 After a change to the look, run `make screenshots` and commit `docs/images`.

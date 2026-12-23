@@ -16,7 +16,7 @@ const DATABASES: Record<string, string> = {
 };
 
 /** Which engine runs the cell; shown on every cell. */
-export function engineOf(cell: NbCell, connections: Connection[]): string {
+function engineOf(cell: NbCell, connections: Connection[]): string {
   if (cell.kind === "python") return "Polars";
   if (cell.kind === "markdown") return "Text";
   if (!cell.connection) return "DuckDB";

@@ -38,10 +38,3 @@
   padding: 8px 18px 16px;
   overflow: auto;
 }
-.task-card {
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 8px 12px;
-  margin: 8px 0;
-  background: var(--panel-2);
-}

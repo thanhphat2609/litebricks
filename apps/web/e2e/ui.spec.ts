@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signIn } from "./helpers";
+import { runSql, signIn } from "./helpers";
 
 test("home: start a notebook, find it again, and keep it open after a reload", async ({ page }) => {
   await signIn(page, "Hana Home");
@@ -66,4 +66,31 @@ test("Google Sign-In: back from Google, a new person says their name", async ({ 
   expect(new URL(page.url()).hash).toBe("");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("already used")).toBeVisible();
+});
+
+test("trees and the history work with the keyboard, and a hidden page asks the server for nothing", async ({
+  page,
+}) => {
+  await signIn(page, "Kim");
+  await runSql(page, "SELECT 77 AS seven");
+  await page.goto("/catalog");
+  await page.getByRole("button", { name: "kim", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "kim" })).toBeVisible();
+  await page.goto("/history");
+  await page.getByRole("link", { name: "SELECT 77 AS seven" }).press("Enter");
+  await expect(page.locator(".view-lines")).toContainText("77");
+
+  await page.goto("/jobs");
+  await expect(page.getByText("No jobs yet.")).toBeVisible();
+  await page.evaluate(() => Object.defineProperty(document, "hidden", { value: true, configurable: true }));
+  await page.waitForTimeout(500);
+  let asked = 0;
+  page.on("request", (r) => r.url().includes("/api/2.1/jobs") && asked++);
+  await page.waitForTimeout(5500);
+  expect(asked).toBe(0);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(() => asked).toBe(1);
 });

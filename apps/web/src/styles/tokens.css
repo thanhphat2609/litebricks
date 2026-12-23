@@ -33,9 +33,6 @@
   --err-fg: #8b1c1c;
   --info-bg: #eef7ff;
   --info-line: #cfe5f6;
-  --chip-bg: #eef4f8;
-  --chip-line: #cfe0ea;
-  --chip-hover: #e0edf5;
   --warn-note: #fffbea;
   --code-bg: #12202a;
   --code-fg: #d6e2e8;
@@ -87,9 +84,6 @@
   --err-fg: #ffb4b4;
   --info-bg: #12303f;
   --info-line: #1f4a60;
-  --chip-bg: #1a3340;
-  --chip-line: #2c4d5e;
-  --chip-hover: #22414f;
   --warn-note: #3a3010;
   --code-bg: #091217;
   --code-fg: #d6e2e8;

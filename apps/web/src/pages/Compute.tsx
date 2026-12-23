@@ -1,6 +1,5 @@
-import { useEffect } from "react";
 import { api, QueueInfo, WorkerInfo } from "../api";
-import { ErrorBox, KeyValues, Spinner, useAsync } from "../components/ui";
+import { ErrorBox, KeyValues, Spinner, useAsync, usePoll } from "../components/ui";
 import Engines, { Engine } from "./compute/Engines";
 import Machines, { Machine } from "./compute/Machines";
 import Memory, { HeavyTask } from "./compute/Memory";
@@ -22,10 +21,7 @@ interface ComputeInfo {
 
 export default function ComputePage() {
   const c = useAsync(() => api.get<ComputeInfo>("/api/2.0/compute"), []);
-  useEffect(() => {
-    const t = setInterval(c.reload, 5000);
-    return () => clearInterval(t);
-  }, [c.reload]);
+  usePoll(c.reload, 5000);
   return (
     <div className="page">
       <header className="page-head">

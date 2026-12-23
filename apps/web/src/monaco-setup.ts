@@ -16,5 +16,3 @@ loader.config({ monaco });
 
 monaco.languages.registerCompletionItemProvider("sql", { triggerCharacters: ["."], ...sqlSuggestions });
 monaco.languages.registerCompletionItemProvider("python", { triggerCharacters: ['"', "'"], ...pythonSuggestions });
-
-export { monaco };

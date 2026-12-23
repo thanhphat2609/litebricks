@@ -59,6 +59,7 @@ td.actions {
   white-space: nowrap;
 }
 td.stmt {
+  min-width: 260px;
   max-width: 600px;
   word-break: break-word;
 }
@@ -165,6 +166,7 @@ button.sort {
 }
 /* "3 of 4" or "5 GB of 15 GB" with a bar next to it */
 .load {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 10px;

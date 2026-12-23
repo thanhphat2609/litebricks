@@ -1,17 +1,13 @@
-import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { api, Run } from "../../api";
-import { Badge, Empty, ErrorBox, fmtDuration, Spinner, Time, useAsync } from "../../components/ui";
+import { Badge, Empty, ErrorBox, fmtDuration, Spinner, Time, useAsync, usePoll } from "../../components/ui";
 import JobsHead from "./JobsHead";
 import { ACTIVE, triggerLabel } from "./shared";
 
 export default function RunsPage() {
   const runs = useAsync(() => api.get<{ runs: Run[] }>("/api/2.1/jobs/runs", { limit: 100 }), []);
   const active = (runs.data?.runs ?? []).some((r) => ACTIVE.includes(r.status));
-  useEffect(() => {
-    const t = setInterval(runs.reload, active ? 2000 : 8000);
-    return () => clearInterval(t);
-  }, [active, runs.reload]);
+  usePoll(runs.reload, active ? 2000 : 8000);
   return (
     <div className="page">
       <JobsHead active="Runs" />
