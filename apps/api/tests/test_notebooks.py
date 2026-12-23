@@ -126,6 +126,9 @@ def test_errors_are_readable(rt, nb):
     assert "line 2, in f" in str(e.value) and "return 1 / 0" in str(e.value) and "litebricks" not in str(e.value)
     with pytest.raises(CellError, match="SyntaxError"):
         nb("x = = 1", "python")
+    with pytest.raises(CellError) as e:  # the web app marks this line
+        nb("-- totals\nSELECT 1 AS a;\nSELECT a,\nFROM WHERE")
+    assert str(e.value).endswith('SQL syntax error near "WHERE"\nFROM WHERE\n     ^^^^^')
     with pytest.raises(CellError, match="last statement must be a SELECT"):
         nb("CREATE TABLE an.raw.z AS SELECT 1 a", name="z")
     rt.sql.execute(rt.principal("admin"), "CREATE TABLE main.default.secret AS SELECT 1 AS x")

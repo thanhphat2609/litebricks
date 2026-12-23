@@ -23,6 +23,7 @@ Simple, notebook-first, on Azure. Milestones 1 to 7 are done. The [first plan](r
 | **M5** (done) | **Safe for a team.** Google Sign-In, one container per notebook and task for Python, backup and restore | a Python cell cannot read another user's files or any storage key |
 | **M6** (done) | **Compute page and tuning.** Queue length and waiting time, memory per task, tables written as a stream, automatic compaction | [results published](operations/benchmark.md) at 1, 10 and 100 GB |
 | **M7** (done) | **[Worker VMs](infrastructure/multi-vm.md).** Web, API and Postgres on a master VM; jobs on worker VMs that ask the master for work. One VM with SQLite still works | in CI, a master and two workers that share only Postgres and the storage; one worker is stopped during a job, and the job still finishes |
+| Writing code (done) | Notebooks save by themselves, undo, Shift+Enter, suggestions for tables and columns, the wrong line in red; the SQL editor has tabs and Stop | browser tests in CI |
 | **M8** (in progress) | **Azure demo.** [Deploy from GitHub](infrastructure/deploy.md) and the [file for the Azure resources](infrastructure/azure.md) are built; the first run on Azure is next. A master VM and a worker VM, a real storage account, managed identity, HTTPS, deployed by CD | the runbook works on Azure from an empty server |
 | Later | stored API keys, a laptop client, other clouds | |
 

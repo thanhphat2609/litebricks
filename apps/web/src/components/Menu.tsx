@@ -8,7 +8,7 @@ export interface MenuItem {
 }
 
 /** The "⋯" button: actions that are needed less often. */
-export default function Menu({ items }: { items: MenuItem[] }) {
+export default function Menu({ items, label = "More actions" }: { items: MenuItem[]; label?: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -26,8 +26,8 @@ export default function Menu({ items }: { items: MenuItem[] }) {
     <div className="menu" ref={box}>
       <button
         className="menu-btn"
-        aria-label="More actions"
-        title="More actions"
+        aria-label={label}
+        title={label}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}

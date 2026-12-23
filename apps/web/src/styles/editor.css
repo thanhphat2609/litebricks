@@ -54,3 +54,59 @@
   flex: 1;
   min-height: 0;
 }
+
+/* the line an error is about */
+.error-line {
+  background: var(--err-bg);
+}
+.error-mark {
+  border-left: 3px solid var(--err-fg);
+}
+
+/* the open queries */
+.query-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  height: 36px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+.query-tab-list {
+  display: flex;
+  align-self: stretch;
+  overflow-x: auto;
+}
+.query-tab {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-bottom: 2px solid transparent;
+  padding-right: 4px;
+}
+.query-tab.active {
+  background: var(--panel);
+  border-bottom-color: var(--accent);
+}
+.query-tab [role="tab"] {
+  border: 0;
+  background: none;
+  padding: 4px 4px 4px 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.query-tab.active [role="tab"] {
+  color: var(--text);
+  font-weight: 600;
+}
+.query-tab input {
+  width: 130px;
+  height: 26px;
+  margin-left: 6px;
+}
+/* fixed width, so that ^^^ stands under the right word */
+.result-box > .error-box {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
