@@ -11,6 +11,7 @@ Every user gets two things at the first sign-in, without an admin:
 ## Share
 
 **Catalog > a catalog, schema or table > Permissions > Share.** That grants `USE CATALOG`, `USE SCHEMA` and `SELECT` in one step. SQL `GRANT` works too.
+To share with several people, use a group: an admin makes it in **Admin > Users & audit**, and adds people or other groups with **Change members**. Then share with the group. Who leaves the group loses what was shared only with it.
 Shared data appears under **Shared with me**. New users have no access to `main` until an admin shares it.
 
 ## Lineage and history

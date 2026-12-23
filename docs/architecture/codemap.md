@@ -209,10 +209,12 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 
 | File | What it does |
 |---|---|
-| `pages/Admin.tsx` | Admin tabs, and the first one: users and the audit log |
+| `pages/Admin.tsx` | The tabs of the Admin page |
 | `pages/admin/AlertsTab.tsx` | Admin: the chat channel that hears about failed runs |
 | `pages/admin/CleanUpTab.tsx` | Admin: the old things that were found, and the yes or no to delete them |
+| `pages/admin/GroupMembers.tsx` | Dialog: who is in a group; add and remove |
 | `pages/admin/LineageTab.tsx` | Admin: which table came from which run |
+| `pages/admin/UsersTab.tsx` | Admin: users, groups and the audit log |
 | `pages/Catalog.tsx` | The catalog tree and the chosen object |
 | `pages/Compute.tsx` | Queues, memory, workers and engines |
 | `pages/Connections.tsx` | The list of connections |

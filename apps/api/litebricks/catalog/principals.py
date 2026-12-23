@@ -47,6 +47,20 @@ class Principals:
             raise BadRequest("A group cannot contain itself")
         self.store.execute("INSERT INTO group_members(group_name, member) VALUES (?,?) ON CONFLICT DO NOTHING", (g, m))
 
+    def remove_group_member(self, group: str, member: str) -> None:
+        g, m = norm_principal(group), norm_principal(member)
+        if not self.store.execute("DELETE FROM group_members WHERE group_name=? AND member=?", (g, m)):
+            raise NotFound(f"'{m}' is not in group '{g}'")
+
+    def list_groups(self) -> dict[str, list[str]]:
+        """Every group with its direct members."""
+        groups = {
+            r["name"]: [] for r in self.store.query("SELECT name FROM principals WHERE kind='GROUP' ORDER BY name")
+        }
+        for r in self.store.query("SELECT group_name, member FROM group_members ORDER BY member"):
+            groups[r["group_name"]].append(r["member"])
+        return groups
+
     def get_principal(self, name: str) -> Principal:
         n = norm_principal(name)
         row = self.store.query_one("SELECT name, is_admin FROM principals WHERE name=?", (n,))
