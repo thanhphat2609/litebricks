@@ -50,7 +50,8 @@ def example(role: str) -> dict[str, str]:
 
 
 def check_storage(i: Inputs) -> None:
-    i.need("LITEBRICKS_STORAGE_URI", r"az://[a-z0-9-]+(/\S*)?", "az://container, for example az://litebricks")
+    if i.get("LITEBRICKS_STORAGE_URI"):  # otherwise az://litebricks, from the example
+        i.need("LITEBRICKS_STORAGE_URI", r"az://[a-z0-9-]+(/\S*)?", "az://container, for example az://litebricks")
     if not i.get("AZURE_STORAGE_CONNECTION_STRING"):
         i.need("AZURE_STORAGE_ACCOUNT_NAME", r"[a-z0-9]{3,24}", "the name of the storage account")
 

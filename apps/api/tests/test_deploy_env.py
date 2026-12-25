@@ -97,3 +97,9 @@ def test_wrong_values_are_named_and_not_shown(tmp_path, name, value):
         render(tmp_path, **{name: value})
     assert len(str(e.value).splitlines()) == 1
     assert "placeholder" in value or value not in str(e.value)
+
+
+def test_the_storage_container_has_a_default(tmp_path):
+    files = render(tmp_path, LITEBRICKS_STORAGE_URI="")
+    assert env(files, "master")["LITEBRICKS_STORAGE_URI"] == "az://litebricks"
+    assert env(files, "worker")["LITEBRICKS_STORAGE_URI"] == "az://litebricks"

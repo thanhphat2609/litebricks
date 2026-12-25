@@ -19,7 +19,7 @@ jobs:
         run: pipx install ruff==0.17.6 && make lint-api
       - name: shellcheck (deploy scripts)
         run: shellcheck infrastructure/prod/scripts/*.sh infrastructure/prod/scripts/ci/* infrastructure/prod/azure/*.sh
-      - name: The Azure file compiles without warnings, and create.sh uses it (with a stand-in for az)
+      - name: The Azure file compiles without warnings, and the scripts use Azure as they should (with a stand-in for az)
         env:
           BICEP: https://github.com/Azure/bicep/releases/download/v0.50.24/bicep-linux-x64
           FAKE_AZURE: azure-calls.txt
@@ -35,6 +35,12 @@ jobs:
           $create --workers 2 --yes | tee out.txt
           grep -q 'deployment group create .*workers=2' azure-calls.txt
           grep -q -- '--host 20.1.2.3 --workers 10.0.1.11,10.0.1.12' out.txt
+          check="bash infrastructure/prod/azure/check-storage.sh"
+          $check | tee out.txt
+          grep -Eq 'demo.gold.daily_sales +version +10 +1 files +2.0 MB' out.txt
+          ! grep 'role assignment' azure-calls.txt || exit 1
+          $check --allow-me > /dev/null
+          grep -q 'role assignment create .*Blob Data Reader.*person-1.*mylakeabc123' azure-calls.txt
       - uses: actions/setup-node@v4
         with:
           node-version: 22

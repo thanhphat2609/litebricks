@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stand-in for `az` in CI. It writes down what create.sh asks for in $FAKE_AZURE and answers like Azure.
+# Stand-in for `az` in CI. It writes down what the scripts ask for in $FAKE_AZURE and answers like Azure.
 set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_AZURE"
 case "$*" in
@@ -8,4 +8,12 @@ case "$*" in
   *workerAddresses*) echo 10.0.1.11,10.0.1.12 ;;
   *outputs.domain*) echo mylake.westeurope.cloudapp.azure.com ;;
   *storageAccount*) echo mylakeabc123 ;;
+  "storage account list"*) echo mylakeabc123 ;;
+  "storage account show"*) echo /subscriptions/test/mylakeabc123 ;;
+  "ad signed-in-user"*) echo person-1 ;;
+  "storage blob list"*)
+    table=catalogs/demo/gold/daily_sales
+    printf '%s\t%s\t2026-01-02T03:04:05+00:00\n' workspace/Users/demo/n.nb.py 100 \
+      "$table/_delta_log/00000000000000000000.json" 900 "$table/_delta_log/00000000000000000010.json" 900 \
+      "$table/part-1.parquet" 2000000 ;;
 esac

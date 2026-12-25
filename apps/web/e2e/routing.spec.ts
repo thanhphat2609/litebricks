@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { signInAsAdmin, startWorker } from "./helpers";
 
 test("an admin sees which machine took which task", async ({ page }) => {
+  test.setTimeout(120_000); // a slow computer needs a while for 13 tasks
   await signInAsAdmin(page);
   const stop = await startWorker("vm-two");
   try {
@@ -37,7 +38,9 @@ test("an admin sees which machine took which task", async ({ page }) => {
     await expect(now.locator(".dag-node", { hasText: "queue etl" })).toContainText("waiting");
 
     const route = page.getByRole("table", { name: "The route of each task" });
-    await expect(route.getByRole("row", { name: /^bad / })).toContainText(/taken by .* failed after/);
+    await expect(route.getByRole("row", { name: /^bad / })).toContainText(/taken by .* failed after/, {
+      timeout: 40_000, // 12 naps may go first
+    });
     await expect(route.getByRole("row", { name: /^after_bad / })).toContainText("no worker took it");
     await expect(page.locator(".routed-runs button[aria-pressed=true]")).toContainText("FAILED", { timeout: 40_000 });
 
