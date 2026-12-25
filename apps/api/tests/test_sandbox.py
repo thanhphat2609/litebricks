@@ -121,9 +121,11 @@ def test_docker_command_gives_nothing_away(rt):
     assert "--volume" not in cmd and " -v " not in cmd and "docker.sock" not in cmd and "KEY" not in cmd
 
 
-def test_a_container_says_which_installation_it_belongs_to(tmp_path):
+def test_a_container_says_which_installation_it_belongs_to(tmp_path, new_metastore):
     ids = []
     for home in ("one", "one", "two"):
+        if home == "two":
+            new_metastore()
         rt = Runtime.open(tmp_path / home)
         ids.append(rt.store.installation)
         assert task_env(rt, "an", "t", "w")["LITEBRICKS_SANDBOX_WORKER"] == f"{ids[-1]}/w"
