@@ -69,7 +69,8 @@ def sweep(installation: str, alive: Iterable[str]) -> None:
     """
     workers = {f"{installation}/{w}" for w in alive}
     out = _docker("ps", "--all", "--filter", f"label={WORKER}", "--format", f'{{{{.ID}}}} {{{{.Label "{WORKER}"}}}}')
-    dead = [i for i, _, w in (line.partition(" ") for line in out.splitlines()) if w.startswith(f"{installation}/") and w not in workers]
+    found = [(i, w) for i, _, w in (line.partition(" ") for line in out.splitlines())]
+    dead = [i for i, w in found if w.startswith(f"{installation}/") and w not in workers]
     if dead:
         log.info("Removing %s container(s) of dead workers", len(dead))
         _docker("rm", "--force", *dead)

@@ -42,7 +42,7 @@ class Metastore:
         self.ensure_columns("lineage", dict.fromkeys(("run_id", "task_key", "path", "cell"), "TEXT"))
         self.register_ddl("CREATE INDEX IF NOT EXISTS idx_lineage_run ON lineage(run_id);")
         self._first("schema_version", str(SCHEMA_VERSION))
-        self.installation = self._first("installation", uuid.uuid4().hex[:12])  # the same on every VM of this LiteBricks
+        self.installation = self._first("installation", uuid.uuid4().hex[:12])  # the same on all its VMs
 
     def _first(self, key: str, value: str) -> str:
         """The stored value; the first process ever stores its own."""
