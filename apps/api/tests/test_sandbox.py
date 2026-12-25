@@ -189,7 +189,8 @@ def test_a_cell_cannot_reach_keys_or_other_people(drt):
     drt.notebooks.write(an, "Users/an/x.nb.py", [])
     drt.notebooks.run(an, "Users/an/x.nb.py", cells(source, "from helper import FACTOR\nFACTOR * 2"))
     got = wait_idle(drt, an, "Users/an/x.nb.py")["cells"]
-    assert [c["status"] for c in got] == ["SUCCESS", "SUCCESS"], got
+    errors = [o["text"] for c in got for o in c["outputs"] if o["type"] == "error"]
+    assert ([c["status"] for c in got], errors) == (["SUCCESS", "SUCCESS"], [])
     assert json.loads(got[0]["outputs"][0]["text"]) == {
         "found": {},
         "env": [],
