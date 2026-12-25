@@ -145,7 +145,7 @@ SELECT count(*) FROM gold.daily_sales VERSION AS OF 0;
 ### 7. Lineage
 
 **Catalog** > `demo` > `gold` > `revenue_by_country` > **Lineage**: gold comes from the three silver tables, each silver table from its raw table, and each raw table from its source
-database. It is recorded by itself, also through Python cells, and shows the notebook and cell that wrote the table. **Admin > Lineage** (admin only) shows for each run which worker ran each notebook, its version, and what it read and wrote.
+database. It is recorded by itself, also through Python cells, and shows the notebook and cell that wrote the table. **Admin > Lineage** (admin only) shows for each run which worker ran each notebook, its version, and what it read and wrote. **Admin > Routing** shows how the tasks were shared between the workers.
 
 ## Part C. Optional extras (not part of the CI check, rehearse first)
 

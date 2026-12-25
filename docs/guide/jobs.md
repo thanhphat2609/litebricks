@@ -35,6 +35,19 @@ Runs over the job's *max concurrent runs* wait their turn. If a worker dies, its
 | Tasks wait long, and memory is full | move the big ones to `heavy`, or start them at another time |
 | One task uses far more than the others | `heavy`, and select fewer columns or days |
 
+### Which worker took which task
+
+**Admin > Routing** (admins only) shows how tasks find a worker:
+
+- **Now:** the master, the queues, and each machine with its busy places and running tasks.
+- **Tasks per machine:** how many tasks each machine took in the last 24 hours, 7 or 30 days, how many failed or moved away, and how long they waited.
+- **One run:** a line of time for each machine, and the route of every task in words. A task that moved because its worker died or was stopped shows both workers.
+
+![Routing: a master, two workers, and one run](../images/ui-routing.png)
+
+The master does not choose a worker. **A worker with a free place takes the task that has waited longest** in its queues. So the numbers need not be equal: a small job can run on one worker while the other one does nothing.
+Runs from before this page was added are not shown. When an admin approves the clean-up of old runs, their routes go too.
+
 Limits are in [Settings](../operations/settings.md).
 
 ## Older way: YAML pipelines

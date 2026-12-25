@@ -1,5 +1,5 @@
 import { expect, Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -27,13 +27,28 @@ export async function runSql(page: Page, sql: string) {
   await (await answer).finished();
 }
 
-const home = process.env.LB_E2E_HOME!;
+const home = process.env.LB_E2E_HOME!; // set by playwright.config.ts
 
 /** Sign in with the admin token that the server wrote into its data folder. */
 export async function signInAsAdmin(page: Page) {
   const token = readFileSync(join(home, "admin_token"), "utf-8").trim();
   await page.addInitScript((t) => localStorage.setItem("lb_token", t), token);
   await page.goto("/");
+}
+
+/** Another "VM": a worker of its own that shares the data folder of the server. Returns a function that stops it. */
+export async function startWorker(vm: string, queues = ["etl", "heavy"]) {
+  const env = { ...process.env, LITEBRICKS_VM: vm };
+  const p = spawn(
+    "litebricks",
+    ["--home", home, "worker", "--concurrency", "2", ...queues.flatMap((q) => ["--queue", q])],
+    { env },
+  );
+  await new Promise<void>((ready, failed) => {
+    p.stdout.on("data", (text) => String(text).includes("LiteBricks worker") && ready());
+    p.once("exit", (code) => failed(new Error(`the worker ended with ${code}`)));
+  });
+  return () => p.kill("SIGTERM");
 }
 
 /** Queries from long ago, for the clean-up. */

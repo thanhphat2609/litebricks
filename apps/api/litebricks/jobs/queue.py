@@ -23,6 +23,7 @@ from ..catalog.store import Metastore, utcnow
 from .leases import Leases
 from .load import Load
 from .queue_schema import DDL, RUN_ACTIVE, RUN_COLUMNS, TASK_ACTIVE, TASK_COLUMNS, WORKER_COLUMNS
+from .routes import DDL as ROUTES
 
 
 class TaskQueue(Leases, Load):
@@ -30,6 +31,7 @@ class TaskQueue(Leases, Load):
         self.store = store
         self.lease_seconds = lease_seconds
         store.register_ddl(DDL)
+        store.register_ddl(ROUTES)
         store.ensure_columns("task_runs", TASK_COLUMNS)
         store.ensure_columns("job_runs", RUN_COLUMNS)
         store.ensure_columns("workers", WORKER_COLUMNS)

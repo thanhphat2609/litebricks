@@ -44,6 +44,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `api/routers/files.py` | Files in volumes: list, download, upload and delete |
 | `api/routers/jobs.py` | Jobs and their runs |
 | `api/routers/notebooks.py` | Notebooks: open, save, run cells, stop, restart. The page asks for `state` while something runs |
+| `api/routers/routing.py` | Which worker took which task; only for admins |
 | `api/routers/sql.py` | SQL statements and the query history |
 | `api/routers/system.py` | Health, the audit log, and what this server runs on |
 | `api/routers/tables.py` | Tables and views: list, look at, compact, drop, history and lineage |
@@ -121,6 +122,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `jobs/process.py` | Starting and stopping the OS processes that run user code (job tasks and open notebooks) |
 | `jobs/queue.py` | The task queue: every run's state lives in the metastore, so any process can move it forward |
 | `jobs/queue_schema.py` | The tables, states and claims of the task queue |
+| `jobs/routes.py` | One row for every time a worker takes a task, and the numbers for Admin > Routing |
 | `jobs/runs.py` | Start, stop, repair and look at runs: state, logs, notebook outputs and lineage |
 | `jobs/schema.py` | The tables of jobs, tasks and runs in the metastore |
 | `jobs/service.py` | Joins the parts below into one object; the scheduler |
@@ -214,6 +216,12 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `pages/admin/CleanUpTab.tsx` | Admin: the old things that were found, and the yes or no to delete them |
 | `pages/admin/GroupMembers.tsx` | Dialog: who is in a group; add and remove |
 | `pages/admin/LineageTab.tsx` | Admin: which table came from which run |
+| `pages/admin/RoutingTab.tsx` | Admin: which worker took which task; its parts are in `routing/` |
+| `pages/admin/routing/Now.tsx` | The picture: master, queues and machines, with what runs now |
+| `pages/admin/routing/Shares.tsx` | How many tasks each machine took |
+| `pages/admin/routing/RunRoute.tsx` | One run: the route of every task in words |
+| `pages/admin/routing/Timeline.tsx` | One run: a band per machine, its tasks as bars |
+| `pages/admin/routing/types.ts` | Types and words for these parts |
 | `pages/admin/UsersTab.tsx` | Admin: users, groups and the audit log |
 | `pages/Catalog.tsx` | The catalog tree and the chosen object |
 | `pages/Compute.tsx` | Queues, memory, workers and engines |
@@ -312,6 +320,7 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | `styles/layout.css` | The menu at the left, pages, and split panes |
 | `styles/login.css` | The sign-in page |
 | `styles/notebook.css` | Notebook cells and their results |
+| `styles/routing.css` | Admin > Routing: the list of runs and the bars of one run |
 | `styles/small-screens.css` | Small screens: the menu opens over the page. This file comes last |
 | `styles/tables.css` | Tabs, lists and result grids |
 | `styles/tokens.css` | Every colour and font of the app, for the light and the dark theme. No other file names a colour |
@@ -322,5 +331,5 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 | Where | What |
 |---|---|
 | `apps/api/tests/` | one `test_<part>.py` per part; `conftest.py` has the shared fixtures, `demo_sources.py` small copies of the demo databases |
-| `apps/web/e2e/` | a real browser on a real server: the demo job, notebooks, own data and sharing, Home and phone; `screenshots.spec.ts` makes the pictures |
+| `apps/web/e2e/` | a real browser on a real server: the demo job, notebooks, own data and sharing, Home and phone, routing; `screenshots.spec.ts` makes the pictures |
 | `infrastructure/non-prod/example-sources/verify.py` | the whole demo through the API with three real databases (CI job `docker`) |

@@ -1,0 +1,143 @@
+/* Admin > Routing: the runs on the left, the bars of one run on the right. */
+.routing-head {
+  align-items: center;
+}
+.routed small,
+.routing-head h3 {
+  margin: 0;
+}
+.routed {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.routed-runs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 520px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.routed-runs li + li {
+  border-top: 1px solid var(--line-2);
+}
+.routed-runs button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  height: auto;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  white-space: normal;
+}
+.routed-runs button:hover {
+  background: var(--hover);
+}
+.routed-runs button[aria-pressed="true"] {
+  background: var(--sel);
+}
+.routed-runs .row {
+  margin: 0;
+  justify-content: space-between;
+}
+.routed-runs strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.routed-runs small {
+  color: var(--muted);
+}
+.timeline {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  margin-bottom: 14px;
+}
+.timeline-host {
+  display: flex;
+  border-bottom: 1px solid var(--line-2);
+}
+.timeline-name {
+  width: 120px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.timeline-lanes {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px 8px 0;
+}
+.timeline-lane {
+  position: relative;
+  height: 26px;
+  margin: 3px 0;
+}
+.timeline .bar {
+  position: absolute;
+  top: 0;
+  height: 26px;
+  min-width: 4px;
+  padding: 0 7px;
+  border: 0;
+  border-left: 3px solid var(--run);
+  border-radius: 4px;
+  background: var(--run-bg);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 26px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timeline .bar.success {
+  border-left-color: var(--ok);
+  background: var(--ok-bg);
+}
+.timeline .bar.failed,
+.timeline .bar.timed_out {
+  border-left-color: var(--bad);
+  background: var(--bad-bg);
+}
+.timeline .bar.lost,
+.timeline .bar.returned {
+  border-left-color: var(--warn);
+  background: var(--warn-bg);
+}
+.timeline .bar.canceled {
+  border-left-color: var(--muted);
+  background: var(--neutral-bg);
+}
+.timeline .bar.sel {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.timeline-scale {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 12px 4px 120px;
+  font-size: 12px;
+}
+.routed table.plain tr.sel td {
+  background: var(--sel);
+}
+@media (max-width: 900px) {
+  .routed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .routed-runs {
+    max-height: 220px;
+  }
+}

@@ -10,7 +10,7 @@
     "format": "prettier --write src e2e",
     "lint": "prettier --check src e2e",
     "e2e": "playwright test",
-    "screenshots": "SCREENSHOTS=1 playwright test demo-job screenshots --trace off"
+    "screenshots": "SCREENSHOTS=1 LITEBRICKS_VM=master LITEBRICKS_EXECUTION=queue playwright test demo-job screenshots --trace off"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.6.0",

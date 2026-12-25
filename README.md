@@ -2,7 +2,7 @@
 
 A small, Databricks-like data platform on one server. SQL runs on **DuckDB**, Python runs on **Polars**, and tables are **Delta Lake** on Azure Blob Storage or local disk. No Spark, no cluster, no YAML: users write notebooks.
 
-> **Status: milestones 1 to 6 are done.** Notebooks with SQL and Python cells, jobs as graphs of notebooks, queues with workers, a database and code folder for every user, sharing, connections to MySQL, PostgreSQL and SQL Server, lineage, Google Sign-In, Python in containers of its own, backup, waiting time and memory of every task, and automatic compaction are tested in CI. **Not done:** a run on real Azure (milestone 7), and a sign-in with a real Google client. See the [roadmap](docs/roadmap.md).
+> **Status: milestones 1 to 7 are done.** Notebooks with SQL and Python cells, jobs as graphs of notebooks, queues with workers, a database and code folder for every user, sharing, connections to MySQL, PostgreSQL and SQL Server, lineage, Google Sign-In, Python in containers of its own, backup, waiting time and memory of every task, and automatic compaction are tested in CI. **Not done:** a run on real Azure (milestone 8), and a sign-in with a real Google client. See the [roadmap](docs/roadmap.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/ui-home-dark.png">

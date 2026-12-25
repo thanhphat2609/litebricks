@@ -8,11 +8,12 @@ import uuid
 from ..catalog.store import utcnow
 from .memory import machine
 from .queue_schema import Claim
+from .routes import Routes
 
 MAX_LOST_WORKERS = 3  # a task that keeps taking its worker down must not do so for ever
 
 
-class Leases:
+class Leases(Routes):
     def claim(self, worker_id: str, host: str, queues: list[str]) -> Claim | None:
         """Take the task that has waited longest in one of these queues, or None."""
         marks = ",".join("?" * len(queues))
@@ -47,6 +48,7 @@ class Leases:
                     t["rowid"],
                 ),
             )
+            self._taken(c, t, lease, attempt, worker_id, host)
         return Claim(
             lease=lease,
             task=task,
@@ -70,6 +72,7 @@ class Leases:
             ).fetchone()
             if t is None:
                 return False
+            self._left(c, claim.lease, status, message)
             retry = (
                 status in ("FAILED", "TIMED_OUT")
                 and claim.attempt <= claim.task["max_retries"]
@@ -105,6 +108,7 @@ class Leases:
                 " message='Its worker stopped; waiting for another one' WHERE lease=? AND status='RUNNING'",
                 (self.store.now(), claim.lease),
             )
+            self._left(c, claim.lease, "RETURNED", "Its worker was stopped")
             self._advance(c, claim.run["id"])
 
     def heartbeat(self, leases: list[str]) -> dict[str, str]:
@@ -194,9 +198,12 @@ class Leases:
             for r in c.execute(old).fetchall():
                 self._advance(c, r["id"])
             c.execute("DELETE FROM workers WHERE heartbeat_at < ?", (limit,))
-            rows = c.execute(f"SELECT rowid, run_id, lost_workers FROM task_runs WHERE {stale}", (limit,)).fetchall()
+            rows = c.execute(
+                f"SELECT rowid, run_id, lost_workers, lease FROM task_runs WHERE {stale}", (limit,)
+            ).fetchall()
             for t in rows:
                 lost = t["lost_workers"] + 1
+                self._left(c, t["lease"], "LOST", "Its worker stopped answering")
                 if lost >= MAX_LOST_WORKERS:
                     c.execute(
                         "UPDATE task_runs SET status='FAILED', ended_at=?, lease=NULL, lost_workers=?, message=?"
