@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, Page, test } from "@playwright/test";
 import { runSql, signIn } from "./helpers";
 
-const FOLDER = "../../infrastructure/non-prod/example-sources/notebooks";
+const FOLDER = "../../infrastructure/example-database/notebooks";
 const TASKS: Record<string, string[]> = {
   load_orders: [],
   load_customers: [],

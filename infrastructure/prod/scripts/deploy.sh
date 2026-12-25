@@ -36,6 +36,9 @@ for vm in "${vms[@]}"; do
     on "$vm" "sudo SSH_PORT=$port bash /tmp/vm-setup.sh ${vm%%-*} && rm /tmp/vm-setup.sh && echo $setup > $vm_dir/.vm-setup"
   fi
   rsync -az --delete --exclude='.env*' -e "ssh -F $work/ssh_config" infrastructure/prod/ "$vm:$vm_dir/prod/"
+  if [ "$vm" = master ]; then      # only the files; a person starts them for a demo
+    rsync -az --delete --exclude=/.env -e "ssh -F $work/ssh_config" infrastructure/example-database "$vm:$vm_dir/"
+  fi
   echo "$vm is ready"
 done
 echo "::endgroup::"

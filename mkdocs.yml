@@ -16,7 +16,8 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting started:
-      - Demo in non-prod: getting-started/demo.md
+      - Prepare the demo: getting-started/demo-setup.md
+      - Demo: getting-started/demo.md
       - Development: getting-started/development.md
   - Guide:
       - Notebooks: guide/notebooks.md

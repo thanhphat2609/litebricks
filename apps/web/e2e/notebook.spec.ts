@@ -52,7 +52,7 @@ test("a notebook runs SQL and Python cells that share results", async ({ page })
 test("import notebook files into the workspace", async ({ page }) => {
   await signIn(page, "Ivy Import");
   await page.goto("/workspace");
-  const folder = "../../infrastructure/non-prod/example-sources/notebooks";
+  const folder = "../../infrastructure/example-database/notebooks";
   await page
     .getByLabel("Import files")
     .setInputFiles([`${folder}/clean_customers.nb.py`, `${folder}/load_orders.nb.py`]);

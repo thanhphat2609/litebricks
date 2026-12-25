@@ -9,15 +9,17 @@ infrastructure/
   non-prod/                    local dev / CI / demo, ONE compose file
     docker-compose.yml         litebricks + Azurite + one worker per queue
     .env.example
-    example-sources/           demo source databases (MySQL shop, PostgreSQL crm, SQL Server erp), their init SQL,
-                               the demo notebooks, and verify.py (runs the happy path through the API)
+  example-database/            only for a demo: MySQL, PostgreSQL and SQL Server with data (docker-compose.yml, their init SQL)
+    .env.example               on your computer; .env.azure.example: on the master VM
+    notebooks/                 the notebooks of the demo
+    verify.py                  runs the demo through the API; client.py and features.py belong to it
   prod/multi-vm/               production = master VM + worker VMs
     master/                    web app, API, scheduler, notebooks, Postgres, Caddy (HTTPS): docker-compose.yml, Caddyfile, .env.example
     worker/                    one container per queue: docker-compose.yml, .env.example
     verify.py                  CI: kills one of two workers during a job
   prod/scripts/                on GitHub: deploy.sh, render_env.py; on a VM: vm-setup.sh, release.sh, backup.sh, check-workers.sh,
                                sandbox-firewall.sh; by hand: github-placeholders.sh, github-secrets.sh
-  prod/azure/                  main.bicep (VMs, network, storage account) and create.sh, which runs it
+  prod/azure/                  main.bicep (VMs, network, storage account), create.sh, which runs it, and check-storage.sh, which looks inside the storage
   prod/systemd/                the firewall after a reboot, the backup every night
   scripts/gen_queues.py        optional: sizes one worker per queue from the machine's CPU/RAM/disk
 ```
@@ -35,9 +37,8 @@ docker compose down -v                            # wipe everything
 Tables, workspace, volumes and run logs are stored in Azure Blob in every environment: here in the `azurite` container (`LITEBRICKS_STORAGE_URI` and `AZURE_STORAGE_CONNECTION_STRING` in `.env`), in prod in a real storage account
 (same variables, see the comments in the `.env.example` files). To use a real account locally, change those two values and skip Azurite.
 
-The demo's source databases are a second compose file: `example-sources/` (start LiteBricks first, it creates the shared network
-`litebricks-net`; then `cd example-sources; copy .env.example .env; docker compose up -d`). LiteBricks reaches them with the host names
-`mysql`, `postgres`, `sqlserver`. The step-by-step demo using them is [the demo](../getting-started/demo.md).
+The databases of the demo are apart, in `example-database/`: start them only for a [demo](../getting-started/demo-setup.md).
+On your computer they join the network `litebricks-net` of non-prod, so LiteBricks finds them as `mysql`, `postgres` and `sqlserver`. On Azure they run on the master VM, at its private address.
 
 The server only queues job tasks (`LITEBRICKS_EXECUTION=queue`). The `worker-etl` and `worker-heavy` containers run them, sharing the `lb_data` volume,
 each with a **hard** CPU/RAM limit and its own concurrency (`LB_ETL_*`, `LB_HEAVY_*` in `.env`). A job task picks its queue in the UI; `etl` is the default.

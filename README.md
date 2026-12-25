@@ -23,7 +23,7 @@ You need Docker.
 make up
 ```
 
-Open http://127.0.0.1:8000 and sign in with any Gmail address (the demo does not check it). Then follow the [demo](docs/getting-started/demo.md): three databases, a nightly job, and lineage.
+Open http://127.0.0.1:8000 and sign in with any Gmail address (the demo does not check it). Then [prepare the demo](docs/getting-started/demo-setup.md): it starts three example databases and shows every feature.
 Without `make` (Windows): copy `.env.example` to `.env` in `infrastructure/non-prod` and run `docker compose up -d --build` there.
 
 ## How it fits together

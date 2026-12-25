@@ -332,4 +332,4 @@ Where to find what. **Add a line when you add a file**: CI checks that every app
 |---|---|
 | `apps/api/tests/` | one `test_<part>.py` per part; `conftest.py` has the shared fixtures, `demo_sources.py` small copies of the demo databases |
 | `apps/web/e2e/` | a real browser on a real server: the demo job, notebooks, own data and sharing, Home and phone, routing; `screenshots.spec.ts` makes the pictures |
-| `infrastructure/non-prod/example-sources/verify.py` | the whole demo through the API with three real databases (CI job `docker`) |
+| `infrastructure/example-database/verify.py` | the whole demo through the API with three real databases (CI jobs `docker` and `deploy`); `client.py` calls the API, `features.py` checks what comes after the job |
