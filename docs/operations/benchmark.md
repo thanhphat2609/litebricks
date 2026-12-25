@@ -2,7 +2,7 @@
 
 How fast LiteBricks is on one small machine, and how much memory a task needs.
 
-**Machine:** a cloud VM with 4 CPUs (Intel Xeon, 2.1 GHz), 16 GB of RAM and a local SSD. **Not Azure Blob:** there, reading also depends on the network. Real Azure numbers come with milestone 8.
+**Machine:** a cloud VM with 4 CPUs (Intel Xeon, 2.1 GHz), 16 GB of RAM and a local SSD. **Not Azure Blob:** there, reading also depends on the network. There are no numbers for real Azure yet.
 **Size:** the rows as CSV text, as in the TPC-H benchmark. As Delta files they are about five times smaller here, because the made-up data has few different values. Measured 2026-12-22.
 
 ## Results

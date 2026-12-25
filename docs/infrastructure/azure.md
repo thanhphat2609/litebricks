@@ -2,7 +2,7 @@
 
 One file, `infrastructure/prod/azure/main.bicep`, describes everything LiteBricks needs in Azure. One script runs it, and [another one](#look-inside-the-storage) shows what is in the storage.
 
-> CI checks that the file compiles and tests the script with a stand-in for Azure. **Nobody has run it on a real Azure account yet.**
+> CI checks that the file compiles and tests the script with a stand-in for Azure. **Nobody has run it on a real Azure account yet:** for the [demo](../getting-started/demo.md) on Azure the VMs and the storage account were made by hand.
 
 | It creates | Details |
 |---|---|

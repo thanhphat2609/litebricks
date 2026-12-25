@@ -2,7 +2,7 @@
 
 One VM is enough to start. Add worker VMs when jobs make the web app slow, or when tasks wait although every CPU is busy. **A task still runs on one VM**, so one query does not get faster.
 
-> CI starts a master and two workers from these files and stops one worker in the middle of a job. That is one computer that plays three. **Not run on Azure, or on real separate VMs, yet:** [milestone 8](../roadmap.md).
+> CI starts a master and two workers from these files and stops one worker in the middle of a job. That is one computer that plays three. On 2026-12-25 it also ran on three real Azure VMs: a worker was killed during a job, and the other worker finished it.
 
 ```mermaid
 flowchart LR

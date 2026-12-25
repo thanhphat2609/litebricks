@@ -12,7 +12,7 @@ Set `LITEBRICKS_STORAGE_URI=az://<container>[/<prefix>]` and **everything durabl
 | On your computer | `AZURE_STORAGE_CONNECTION_STRING=UseDevelopmentStorage=true` with Azurite running |
 | A real storage account (plain Blob, hierarchical namespace off) | `AZURE_STORAGE_CONNECTION_STRING`; or `AZURE_STORAGE_ACCOUNT_NAME` with `AZURE_STORAGE_ACCOUNT_KEY` or `AZURE_STORAGE_SAS_TOKEN`; or only the name, to use the VM's managed identity |
 
-The whole backend suite passes on Azurite. **A real account and a managed identity are not tested yet.** Limits: a volume is mirrored to the server when used, at most 2000 files or 2 GB;
+The whole backend suite passes on Azurite. The demo ran on a real account with an account key. **A managed identity is not tested yet, and the suite has not run on a real account.** Limits: a volume is mirrored to the server when used, at most 2000 files or 2 GB;
 the log of a task is uploaded when the task ends (with Postgres every few seconds); external volumes must be local folders.
 
 ## Limits and queues

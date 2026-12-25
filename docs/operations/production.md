@@ -1,13 +1,13 @@
 # Production
 
-**Not ready yet.** The deploy is built, but nothing has run on a real Azure account yet: that is the rest of milestone 8 of the [roadmap](../roadmap.md).
+**Not ready for real users yet.** A demo ran on three Azure VMs on 2026-12-25, but only for a short time and with made-up data. What is open is in the table and in the [roadmap](../roadmap.md).
 
 | Needed | State |
 |---|---|
 | Real sign-in | [Google Sign-In](sign-in.md) is built; not tried with a real Google client |
 | Code kept apart | built: Python cells run in containers, see [decision 0007](../adr/0007-python-cells-in-containers.md) |
-| HTTPS, and deploy from GitHub | built: [Deploy](../infrastructure/deploy.md); CI runs the deploy script against its own machine, not tried on Azure |
-| Several VMs | built: [Many VMs](../infrastructure/multi-vm.md); CI runs the files, not tried on real VMs |
+| HTTPS, and deploy from GitHub | built: [Deploy](../infrastructure/deploy.md); CI runs the deploy script against its own machine; it also ran on Azure |
+| Several VMs | built: [Many VMs](../infrastructure/multi-vm.md); CI runs the files; they also ran on three real VMs |
 | Backup | built: before each deploy and every night, on the master VM. **A copy off the VM is not built yet** |
 
 ## Back up and restore
