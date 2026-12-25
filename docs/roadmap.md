@@ -27,7 +27,7 @@ Simple, notebook-first, on Azure. Milestones 1 to 7 are done. The [first plan](r
 | Upkeep (done) | A failed run is shown to its owner and can go to Teams, Slack or Discord; old runs, queries and files are found every day and [deleted only after an admin says yes](operations/production.md#clean-up-old-things) | backend and browser tests in CI; **not sent to a real channel yet** |
 | Groups (done) | An admin adds people to a group and takes them out in the web app; what is shared with the group follows | browser test in CI |
 | Routing (done) | Admins see how tasks find a worker: now, per machine, and in one run, also when a task moves to another VM ([Jobs](guide/jobs.md#which-worker-took-which-task)) | in CI, a VM is killed and the page shows both VMs |
-| **M8** (in progress) | **Azure demo.** [Deploy from GitHub](infrastructure/deploy.md) and the [file for the Azure resources](infrastructure/azure.md) are built; the first run on Azure is next. A master VM and a worker VM, a real storage account, managed identity, HTTPS, deployed by CD | the runbook works on Azure from an empty server |
+| **M8** (demo done, two parts open) | **Azure demo.** [Deploy from GitHub](infrastructure/deploy.md) and the [file for the Azure resources](infrastructure/azure.md) are built. On 2026-12-25 the demo ran on a master VM and two worker VMs with a real storage account and HTTPS, deployed by CD ([video](https://youtu.be/lJ3ovZXYmvU)). **Open:** managed identity (the demo used an account key), and the file for the resources (the VMs were made by hand) | the runbook works on Azure from an empty server |
 | Later | stored API keys, a laptop client, other clouds | |
 
 ## What CI runs
@@ -36,4 +36,4 @@ Simple, notebook-first, on Azure. Milestones 1 to 7 are done. The [first plan](r
 |---|---|
 | Every pull request | structure check, ruff, prettier; backend tests on local disk, on Azurite, and with the catalog in Postgres; a master and two workers, one of which is killed during a job; the deploy script over SSH, twice, against the CI machine, and the demo on it; UI build; browser tests; the Docker demo of the features with three real databases, and a killed worker; a notebook that tries to reach keys, files and the storage; backup and restore |
 | By hand | `azure-storage.yml`: storage tests on a **real** Azure account. Needs the secret `AZURE_TEST_CONNECTION_STRING`; **not run yet** |
-| After CI on `main` | the deploy, when `PROD_DEPLOY_ENABLED` is `true`; **not run yet** |
+| After CI on `main` | the deploy, when `PROD_DEPLOY_ENABLED` is `true`; run on Azure once, started by hand, on 2026-12-25 |

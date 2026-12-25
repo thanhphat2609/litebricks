@@ -8,6 +8,8 @@ PostgreSQL customers ──┼─> load_customers -> clean_customers ───�
 SQL Server products ───┘   load_products  -> clean_products ────┴─> gold_revenue_by_country
 ```
 
+**Watch it first:** [the demo on YouTube](https://youtu.be/lJ3ovZXYmvU) (6:41) shows a shorter version of these parts on three Azure VMs.
+
 **Before you start:** [prepare the demo](demo-setup.md). The three example databases must be running.
 
 | Part | Minutes | You show |
@@ -252,8 +254,8 @@ You can also show **GitHub > Actions**: every change is tested there, and the de
 | Alerts to a channel | 7 | **no real channel tried yet** |
 | Clean-up that asks first; audit log | 7 | yes |
 | Dark theme, phone | 7 | browser tests |
-| Delta tables in Azure Blob | 8 | **not on real Azure yet** |
-| Deploy from GitHub | 8 | another test in CI, **not on real Azure yet** |
+| Delta tables in Azure Blob | 8 | no; seen on real Azure on 2026-12-25 |
+| Deploy from GitHub | 8 | another test in CI; done on real Azure on 2026-12-25 |
 
 Not in the demo: Google sign-in (needs a Google client), backup and restore, and jobs in YAML, the [older way](../guide/jobs.md#older-way-yaml-pipelines).
 

@@ -10,7 +10,7 @@ Do this the day before. LiteBricks and the three example databases are two separ
 
 The data is made up, and a little messy on purpose: `Shipped ` and `COMPLETED`, names in capitals, two spellings of a category.
 
-> CI does all of this on every change: the local way, and the Azure way with the real deploy script on one computer. **Not tried yet:** real Azure VMs, and Docker Desktop on Windows.
+> CI does all of this on every change: the local way, and the Azure way with the real deploy script on one computer. It also passed on three real Azure VMs on 2026-12-25. **Not tried yet:** Docker Desktop on Windows.
 
 ## On Azure
 

@@ -2,7 +2,7 @@
 
 A small, Databricks-like data platform on one server. SQL runs on **DuckDB**, Python runs on **Polars**, and tables are **Delta Lake** on Azure Blob Storage or local disk.
 
-**Status:** milestones 1 to 7 are done and tested. It has **not** run on a real Azure account, or with a real Google client, yet. See the [roadmap](roadmap.md).
+**Status:** milestones 1 to 7 are done and tested. The demo ran on real Azure on 2026-12-25 ([video](https://youtu.be/lJ3ovZXYmvU)). Managed identity and a real Google client are **not** tried yet. See the [roadmap](roadmap.md).
 
 ## What it does
 
@@ -18,7 +18,7 @@ A small, Databricks-like data platform on one server. SQL runs on **DuckDB**, Py
 
 | | Read |
 |---|---|
-| See it working | [Prepare the demo](getting-started/demo-setup.md), then the [demo](getting-started/demo.md) of every feature |
+| See it working | [Video](https://youtu.be/lJ3ovZXYmvU) (6:41), or do it yourself: [Prepare the demo](getting-started/demo-setup.md), then the [demo](getting-started/demo.md) of every feature |
 | Change the code | [Development](getting-started/development.md), then the [codemap](architecture/codemap.md) |
 | Write notebooks | [Notebooks](guide/notebooks.md) |
 | Ask a quick question in SQL | [SQL editor](guide/sql-editor.md) |

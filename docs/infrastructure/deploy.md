@@ -2,7 +2,7 @@
 
 After you merge to `main` and CI is green, GitHub puts the new version on the master VM and then on the worker VMs. Until you switch it on, nothing deploys.
 
-> CI runs the real deploy script against its own machine, over SSH, on every pull request. **It has not run on Azure yet.**
+> CI runs the real deploy script against its own machine, over SSH, on every pull request. It ran on Azure on 2026-12-25, on a master VM and two worker VMs, with a storage account key. **Not tried there:** managed identity.
 
 ```mermaid
 flowchart LR

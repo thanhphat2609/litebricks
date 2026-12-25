@@ -79,4 +79,4 @@ The generated file replaces the sizes of `worker-etl` / `worker-heavy`. Put cust
 ## Caveats
 
 - CI builds the image and starts the non-prod stack plus the three example databases, then runs the demo path through the API with the queue workers, and kills a worker to
-  check that it is replaced. It also starts the `prod/multi-vm` files, with one computer as a master and two workers. **Not run anywhere yet:** real separate VMs, Azure, and Docker Desktop on Windows. On a Docker machine start with `docker compose up -d --build` in `non-prod` and check `docker compose ps` for `healthy`.
+  check that it is replaced. It also starts the `prod/multi-vm` files, with one computer as a master and two workers. These files also ran on three real Azure VMs on 2026-12-25. **Not run yet:** Docker Desktop on Windows. On a Docker machine start with `docker compose up -d --build` in `non-prod` and check `docker compose ps` for `healthy`.
