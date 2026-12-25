@@ -26,6 +26,7 @@ Simple, notebook-first, on Azure. Milestones 1 to 7 are done. The [first plan](r
 | Writing code (done) | Notebooks save by themselves, undo, Shift+Enter, suggestions for tables and columns, the wrong line in red; the SQL editor has tabs, Stop and a result for each statement; cells, keys and results work like in Databricks; everything that deletes asks first | browser tests in CI |
 | Upkeep (done) | A failed run is shown to its owner and can go to Teams, Slack or Discord; old runs, queries and files are found every day and [deleted only after an admin says yes](operations/production.md#clean-up-old-things) | backend and browser tests in CI; **not sent to a real channel yet** |
 | Groups (done) | An admin adds people to a group and takes them out in the web app; what is shared with the group follows | browser test in CI |
+| Routing (done) | Admins see how tasks find a worker: now, per machine, and in one run, also when a task moves to another VM ([Jobs](guide/jobs.md#which-worker-took-which-task)) | in CI, a VM is killed and the page shows both VMs |
 | **M8** (in progress) | **Azure demo.** [Deploy from GitHub](infrastructure/deploy.md) and the [file for the Azure resources](infrastructure/azure.md) are built; the first run on Azure is next. A master VM and a worker VM, a real storage account, managed identity, HTTPS, deployed by CD | the runbook works on Azure from an empty server |
 | Later | stored API keys, a laptop client, other clouds | |
 

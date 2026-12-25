@@ -15,6 +15,7 @@ import "./styles/jobs.css";
 import "./styles/login.css";
 import "./styles/notebook.css";
 import "./styles/home.css";
+import "./styles/routing.css";
 import "./styles/small-screens.css";
 
 applyTheme(); // before first paint: no light flash for dark users

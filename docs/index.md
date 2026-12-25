@@ -12,7 +12,7 @@ A small, Databricks-like data platform on one server. SQL runs on **DuckDB**, Py
 | Jobs | Notebook → notebook graphs made in the UI, schedules, parameters, data checks, repair run |
 | Catalog | Your own database at the first sign-in, sharing, permissions, volumes, history, lineage as a graph |
 | Connections | Read from MySQL, PostgreSQL, SQL Server and SQLite; passwords are encrypted |
-| Compute | Queues with their own workers, CPU and RAM, on one VM or [several](infrastructure/multi-vm.md); a dead worker's tasks run again; waiting time and memory per task |
+| Compute | Queues with their own workers, CPU and RAM, on one VM or [several](infrastructure/multi-vm.md); a dead worker's tasks run again; waiting time and memory per task; which worker took which task |
 
 ## I want to…
 

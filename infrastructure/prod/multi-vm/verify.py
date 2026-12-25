@@ -146,6 +146,10 @@ def main() -> None:
     second = run["tasks"][0]["host"]
     if run["status"] != "SUCCESS" or second == first or second not in projects:
         raise SystemExit(f"FAILED: it ran on {first}, then on {second}: {run['status']} {run['tasks'][0]['message']}")
+    steps = [(s["host"], s["outcome"]) for s in api.call("GET", f"/api/2.0/routing/runs/{slow}")["steps"]]
+    if steps != [(first, "LOST"), (second, "SUCCESS")]:
+        raise SystemExit(f"FAILED: Admin > Routing shows {steps}")
+    print("ok: Admin > Routing shows both VMs")
     if api.log(slow).count("=== ") < 2:
         raise SystemExit("FAILED: the log of the first attempt is gone")
     r = api.call(

@@ -62,6 +62,20 @@ test("pictures for the docs", async ({ browser }) => {
   const wide = await browser.newContext({ viewport: { width: 1280, height: 620 }, deviceScaleFactor: 2 });
   const admin = await wide.newPage();
   await signInAsAdmin(admin);
+  for (const _ of [1, 2]) {
+    await admin.goto("/jobs");
+    await admin.getByText("nightly", { exact: false }).first().click();
+    await admin.getByRole("button", { name: "Run now" }).click();
+    await expect(admin.locator("h1")).toContainText("SUCCESS", { timeout: 60_000 });
+  }
+  await admin.setViewportSize({ width: 1280, height: 1080 });
+  await admin.goto("/admin?tab=Routing");
+  await admin.locator(".bar").first().waitFor();
+  await admin.locator(".bar", { hasText: "clean_orders" }).click();
+  await admin.waitForTimeout(500);
+  await admin.screenshot({ path: `${OUT}/ui-routing.png` });
+  await admin.setViewportSize({ width: 1280, height: 620 });
+
   addOldQueries(2140);
   await admin.goto("/admin?tab=Clean-up");
   await admin.getByRole("button", { name: "Look now" }).click();

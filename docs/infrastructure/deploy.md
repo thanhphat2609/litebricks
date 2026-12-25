@@ -60,7 +60,11 @@ gh variable set PROD_DEPLOY_ENABLED --body true
 ssh -i ~/.ssh/litebricks_deploy azureuser@20.1.2.3 docker exec litebricks-master-litebricks-1 cat /data/admin_token
 ```
 
-This token can do everything, so do not share it. When you have a [Google client](../operations/sign-in.md), fill in the four Google names below and deploy again.
+This token can do everything, so do not share it.
+
+**More people, still without Google** (good for a demo): in **Admin > Users & audit** make a user, for example `demo`, and press **Create token**. They sign in with that token and get their own code folder and database. The sign-in by email of the local demo is not offered here: it does not check the address, so anybody on the internet could type yours.
+
+When you have a [Google client](../operations/sign-in.md), fill in the four Google names below and deploy again.
 
 ## All names
 

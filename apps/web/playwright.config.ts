@@ -9,6 +9,7 @@ process.env.LB_E2E_HOME ??= mkdtempSync(join(tmpdir(), "lb-e2e-"));
 
 export default defineConfig({
   testDir: "e2e",
+  globalSetup: process.env.SCREENSHOTS ? "./e2e/workers.ts" : undefined, // the pictures show a master and two workers
   timeout: 60_000,
   expect: { timeout: 15_000 },
   workers: 1,
