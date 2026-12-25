@@ -1,0 +1,101 @@
+# The three databases of the demo. LiteBricks reads from them; it does not need them to run.
+#   MySQL       shop.orders         the orders of the web shop
+#   PostgreSQL  crm.customers       the customers of the CRM (several versions per customer)
+#   SQL Server  erp.dbo.products    the products of the ERP
+# Each fills itself at the first start. The data is a little messy on purpose, so that there is something to clean.
+#
+# On your computer, after LiteBricks (../non-prod), because it makes the network that this file joins:
+#   cp .env.example .env
+# On the master VM in Azure, where the deploy puts this folder in /opt/litebricks/example-database:
+#   cp .env.azure.example .env
+# Then, in both places:
+#   docker compose up -d --wait     # about 2 minutes the first time; it ends when all three have their data
+#   docker compose down -v          # after the demo: stop them and delete their data
+#
+# Guide: docs/getting-started/demo.md
+
+name: litebricks-example-database
+
+networks:
+  default:
+    name: ${EXAMPLE_NETWORK:-litebricks-net}
+    external: ${EXAMPLE_NETWORK_EXTERNAL:-true}
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-lb_root_pw}
+      MYSQL_DATABASE: shop
+      MYSQL_USER: lb
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-lb_pw}
+    ports:
+      - "${EXAMPLE_ADDRESS:-127.0.0.1}:${MYSQL_HOST_PORT:-3307}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # over TCP: the temporary server that runs the init script has no TCP, so "healthy" means the data is there
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -ulb shop -e 'SELECT 1 FROM orders LIMIT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: lb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lb_pw}
+      POSTGRES_DB: crm
+    ports:
+      - "${EXAMPLE_ADDRESS:-127.0.0.1}:${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U lb -d crm"]      # over TCP, as for MySQL
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64          # emulated on Apple silicon
+    restart: unless-stopped
+    mem_limit: 2500m
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_MEMORY_LIMIT_MB: 1800
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Lb_Str0ng_Pw1}
+      LB_PASSWORD: ${MSSQL_LB_PASSWORD:-Lb_Str0ng_Pw1}
+    ports:
+      - "${EXAMPLE_ADDRESS:-127.0.0.1}:${MSSQL_HOST_PORT:-14330}:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+      - ./sqlserver/init.sql:/init/init.sql:ro
+    # SQL Server has no folder for init scripts: try ours until the server is up. It only creates what is missing.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        until /opt/mssql-tools18/bin/sqlcmd -C -b -l 5 -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" \
+          -v LB_PASSWORD="$$LB_PASSWORD" -i /init/init.sql > /tmp/init.log 2>&1; do sleep 2; done &
+        exec /opt/mssql/bin/sqlservr
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          /opt/mssql-tools18/bin/sqlcmd -C -b -l 4 -S localhost -U lb -P "$$LB_PASSWORD" -d erp
+          -Q 'SELECT TOP 1 1 FROM dbo.products' || { tail -n 2 /tmp/init.log; exit 1; }
+      interval: 5s
+      timeout: 8s
+      retries: 60
+
+volumes:
+  mysql_data:
+  pg_data:
+  mssql_data:

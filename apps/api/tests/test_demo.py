@@ -9,7 +9,7 @@ from demo_sources import SOURCES
 
 from litebricks.notebooks.format import dump, parse
 
-FOLDER = Path(__file__).parents[3] / "infrastructure" / "non-prod" / "example-sources" / "notebooks"
+FOLDER = Path(__file__).parents[3] / "infrastructure" / "example-database" / "notebooks"
 ORDER = [
     "load_orders",
     "load_customers",

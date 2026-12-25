@@ -34,6 +34,6 @@ Simple, notebook-first, on Azure. Milestones 1 to 7 are done. The [first plan](r
 
 | When | What |
 |---|---|
-| Every pull request | structure check, ruff, prettier; backend tests on local disk, on Azurite, and with the catalog in Postgres; a master and two workers, one of which is killed during a job; the deploy script over SSH, twice, against the CI machine; UI build; browser tests; the Docker demo with three real databases and a killed worker; a notebook that tries to reach keys, files and the storage; backup and restore |
+| Every pull request | structure check, ruff, prettier; backend tests on local disk, on Azurite, and with the catalog in Postgres; a master and two workers, one of which is killed during a job; the deploy script over SSH, twice, against the CI machine, and the demo on it; UI build; browser tests; the Docker demo of the features with three real databases, and a killed worker; a notebook that tries to reach keys, files and the storage; backup and restore |
 | By hand | `azure-storage.yml`: storage tests on a **real** Azure account. Needs the secret `AZURE_TEST_CONNECTION_STRING`; **not run yet** |
 | After CI on `main` | the deploy, when `PROD_DEPLOY_ENABLED` is `true`; **not run yet** |

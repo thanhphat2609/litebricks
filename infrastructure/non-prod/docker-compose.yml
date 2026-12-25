@@ -1,5 +1,5 @@
 # Non-prod: local dev / CI / demo. Builds from source and exposes the UI on localhost. Tasks run in queue workers.
-# The demo's source databases (MySQL, PostgreSQL, SQL Server) are a separate compose file: example-sources/.
+# The demo's source databases (MySQL, PostgreSQL, SQL Server) are a separate compose file: ../example-database/.
 #
 # The server only queues tasks (LITEBRICKS_EXECUTION=queue); the worker-* containers run them, each with a hard CPU/RAM limit.
 #
@@ -121,7 +121,7 @@ services:
 
 networks:
   default:
-    name: litebricks-net      # example-sources/docker-compose.yml joins this network
+    name: litebricks-net      # ../example-database/docker-compose.yml joins this network
 
 volumes:
   lb_data:

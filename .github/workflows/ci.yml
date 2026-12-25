@@ -139,8 +139,9 @@ jobs:
         run: |
           cp infrastructure/non-prod/.env.example infrastructure/non-prod/.env
           docker compose -f infrastructure/non-prod/docker-compose.yml config -q
-          cp infrastructure/non-prod/example-sources/.env.example infrastructure/non-prod/example-sources/.env
-          docker compose -f infrastructure/non-prod/example-sources/docker-compose.yml config -q
+          cp infrastructure/example-database/.env.example infrastructure/example-database/.env
+          docker compose -f infrastructure/example-database/docker-compose.yml config -q
+          docker compose -f infrastructure/example-database/docker-compose.yml --env-file infrastructure/example-database/.env.azure.example config -q
           cp infrastructure/prod/multi-vm/worker/.env.example infrastructure/prod/multi-vm/worker/.env
           docker compose --project-directory infrastructure/prod/multi-vm/worker -f infrastructure/prod/multi-vm/worker/docker-compose.yml config -q
           cp infrastructure/prod/multi-vm/master/.env.example infrastructure/prod/multi-vm/master/.env
@@ -162,20 +163,8 @@ jobs:
           docker compose logs litebricks
           exit 1
       - name: Start the example source databases (MySQL, PostgreSQL, SQL Server)
-        working-directory: infrastructure/non-prod/example-sources
-        run: |
-          docker compose up -d
-          code=$(docker wait "$(docker compose ps -aq sqlserver-init)")
-          [ "$code" = "0" ] || { echo "sqlserver-init exited with $code"; docker compose logs sqlserver-init; exit 1; }
-          for svc in mysql postgres sqlserver; do
-            for i in $(seq 1 60); do
-              st=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q $svc)")
-              [ "$st" = "healthy" ] && break
-              sleep 5
-            done
-            echo "$svc: $st"
-            [ "$st" = "healthy" ] || { docker compose logs $svc; exit 1; }
-          done
+        working-directory: infrastructure/example-database
+        run: docker compose up -d --wait --wait-timeout 300 || { docker compose ps -a; docker compose logs --tail 60; exit 1; }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -192,7 +181,7 @@ jobs:
       - name: Run the demo happy path against the real databases
         run: |
           TOKEN=$(docker compose -f infrastructure/non-prod/docker-compose.yml exec -T litebricks cat /data/admin_token)
-          python3 infrastructure/non-prod/example-sources/verify.py run --token "$TOKEN"
+          python3 infrastructure/example-database/verify.py run --token "$TOKEN"
       - name: The workers ran the tasks, and a killed worker is replaced
         working-directory: infrastructure/non-prod
         run: |
@@ -215,7 +204,7 @@ jobs:
         if: failure()
         run: |
           docker compose -f infrastructure/non-prod/docker-compose.yml logs --tail 200 litebricks worker-etl worker-heavy worker-interactive
-          docker compose -f infrastructure/non-prod/example-sources/docker-compose.yml logs --tail 100
+          docker compose -f infrastructure/example-database/docker-compose.yml logs --tail 100
 
   multi-vm:
     # A master and two worker "VMs" from the prod compose files. They share only Postgres and the blob storage (Azurite).
@@ -341,6 +330,14 @@ jobs:
           sudo stat -c '%a %u %n' /etc/litebricks/secret.key /opt/litebricks/prod/multi-vm/*/.env | tee modes.txt
           grep -q '^400 10001 .*secret.key' modes.txt
           test "$(grep -c '^600 .*/.env$' modes.txt)" = 2
+      - name: The demo as on Azure, with the example databases on the master
+        run: |
+          cd /opt/litebricks/example-database
+          cp .env.azure.example .env && sed -i "s/^EXAMPLE_ADDRESS=.*/EXAMPLE_ADDRESS=$IP/" .env
+          docker compose up -d --wait --wait-timeout 300
+          TOKEN=$(docker exec litebricks-master-litebricks-1 cat /data/admin_token)
+          python3 verify.py run --url https://localhost --insecure --host "$IP" --token "$TOKEN"
+          docker compose down -v
       - name: Second deploy, a newer version
         run: |
           docker tag "litebricks:$GITHUB_SHA" litebricks:next

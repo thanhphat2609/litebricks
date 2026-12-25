@@ -4,26 +4,29 @@ demo. It does what docs/getting-started/demo.md does by hand: an admin creates t
 everything else in notebooks.
 
   python verify.py run --token lbt_...        # the admin token; needs LiteBricks and the three example databases
-  running options: --url http://127.0.0.1:8000, --mysql-pass, --pg-pass, --mssql-pass (defaults match .env.example)
+  python verify.py run --token lbt_... --url https://NAME.LOCATION.cloudapp.azure.com --host 10.0.1.10    # Azure
+
+The passwords are the ones of .env.example; --mysql-pass, --pg-pass and --mssql-pass give others.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
-import time
-import urllib.error
-import urllib.request
 from contextlib import suppress
 from pathlib import Path
+
+import features
+from client import Api, Refused, run_open_notebook
 
 HERE = Path(__file__).resolve().parent
 NOTEBOOKS = HERE / "notebooks"
 USER, HOME = "demo", "Users/demo"
 UC = "/api/2.1/unity-catalog"
 
-# name, type, options (host names are the ones on the shared Docker network)
+# name, type, options. The host names are the ones on the shared Docker network.
+# With --host, the databases are on another VM, at the ports of .env.azure.example.
+PORTS = {"mysql": 3307, "postgres": 5433, "sqlserver": 14330}
 SOURCES = [
     ("shop_mysql", "mysql", {"host": "mysql", "port": 3306, "database": "shop", "user": "lb"}, "mysql"),
     ("crm_postgres", "postgres", {"host": "postgres", "port": 5432, "database": "crm", "user": "lb"}, "pg"),
@@ -52,68 +55,20 @@ TASKS = {  # notebook -> the notebooks that must finish first
     "gold_daily_sales": ["clean_orders", "clean_products"],
     "gold_revenue_by_country": ["clean_orders", "clean_customers", "clean_products"],
 }
-
-
-class Api:
-    def __init__(self, url: str, token: str):
-        self.url, self.token = url.rstrip("/"), token
-
-    def call(self, method: str, path: str, body=None, raw: bytes | None = None, params: str = ""):
-        data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-        req = urllib.request.Request(f"{self.url}{path}{params}", data=data, method=method)
-        req.add_header("Authorization", f"Bearer {self.token}")
-        if body is not None:
-            req.add_header("Content-Type", "application/json")
-        try:
-            with urllib.request.urlopen(req, timeout=300) as r:
-                text = r.read().decode()
-                return json.loads(text) if text else {}
-        except urllib.error.HTTPError as e:
-            raise SystemExit(f"{method} {path} -> HTTP {e.code}: {e.read().decode()[:600]}") from None
-        except urllib.error.URLError as e:
-            raise SystemExit(f"cannot reach {self.url}: {e.reason}. Is LiteBricks running?") from None
-
-    def sql(self, statement: str, catalog: str = USER):
-        return self.call("POST", "/api/2.0/sql/statements", {"statement": statement, "catalog": catalog})
+QUEUE = {"gold_revenue_by_country": "heavy"}  # the others: etl
 
 
 def user_api(admin: Api) -> Api:
-    """The user "demo" (created when missing), with their own database."""
-    if USER not in {x["name"] for x in admin.call("GET", "/api/2.0/principals")["principals"]}:
-        admin.call("POST", "/api/2.0/users", {"name": USER})
-    api = Api(
-        admin.url,
-        admin.call("POST", "/api/2.0/tokens", {"user": USER, "comment": "verify.py", "lifetime_seconds": 3600})[
-            "token"
-        ],
-    )
+    """The user "demo", with their own database."""
+    api = admin.as_user(USER)
     database = api.call("GET", "/api/2.0/me")["database"]
     if database != USER:
         raise SystemExit(f"the database of '{USER}' is called '{database}'; the demo notebooks expect '{USER}'")
     return api
 
 
-def run_open_notebook(api: Api, name: str) -> bool:
-    """Open one notebook and press "Run all"."""
-    path = f"{HOME}/{name}.nb.py"
-    cells = api.call("GET", f"/api/2.0/notebooks?path={path}")["cells"]
-    body = [{"id": str(i), **{k: c[k] for k in ("kind", "source", "name", "connection")}} for i, c in enumerate(cells)]
-    state = api.call("POST", "/api/2.0/notebooks/run", {"path": path, "cells": body})
-    for _ in range(240):
-        if not any(c["status"] in ("QUEUED", "RUNNING") for c in state["cells"]):
-            break
-        time.sleep(0.5)
-        state = api.call("GET", f"/api/2.0/notebooks/state?path={path}")
-    for c in state["cells"]:
-        print(f"   cell {c['id']}  {c['status']}")
-        if c["status"] != "SUCCESS":
-            print(json.dumps(c["outputs"], indent=2)[-2500:])
-    api.call("POST", "/api/2.0/notebooks/restart", {"path": path})
-    return all(c["status"] == "SUCCESS" for c in state["cells"])
-
-
 def run(a: argparse.Namespace) -> int:
-    admin = Api(a.url, a.token)
+    admin = Api(a.url, a.token, a.insecure)
     admin.call("GET", "/api/health")
     api = user_api(admin)
     passwords = {"mysql": a.mysql_pass, "pg": a.pg_pass, "mssql": a.mssql_pass}
@@ -121,7 +76,9 @@ def run(a: argparse.Namespace) -> int:
 
     print("1. connections (admin), shared with the user")
     for name, ctype, options, pw in SOURCES:
-        with suppress(SystemExit):
+        if a.host:
+            options = {**options, "host": a.host, "port": PORTS[ctype]}
+        with suppress(Refused):
             admin.call("DELETE", f"{UC}/connections/{name}")
         admin.call(
             "POST",
@@ -142,7 +99,7 @@ def run(a: argparse.Namespace) -> int:
         text = (NOTEBOOKS / f"{name}.nb.py").read_text(encoding="utf-8")
         api.call("PUT", "/api/2.0/workspace/file", {"path": f"{HOME}/{name}.nb.py", "content": text, "overwrite": True})
     print("   open load_orders and run all cells")
-    if not run_open_notebook(api, "load_orders"):
+    if not run_open_notebook(api, f"{HOME}/load_orders.nb.py"):
         return 1
 
     print("3. job")
@@ -155,18 +112,16 @@ def run(a: argparse.Namespace) -> int:
         {
             "name": "lakehouse_demo",
             "schedule": {"cron": "0 2 * * *", "timezone": "UTC", "paused": True},
-            "tasks": [{"task_key": n, "file_path": f"{HOME}/{n}.nb.py", "depends_on": d} for n, d in TASKS.items()],
+            "tasks": [
+                {"task_key": n, "file_path": f"{HOME}/{n}.nb.py", "depends_on": d, "queue": QUEUE.get(n, "etl")}
+                for n, d in TASKS.items()
+            ],
         },
     )["id"]
 
     print("4. run", end=" ", flush=True)
     rid = api.call("POST", f"/api/2.1/jobs/{jid}/run-now", {"parameters": {}})["id"]
-    st = {"status": "PENDING", "tasks": []}
-    for _ in range(900):
-        st = api.call("GET", f"/api/2.1/jobs/runs/{rid}")
-        if st["status"] not in ("PENDING", "RUNNING"):
-            break
-        time.sleep(1)
+    st = api.wait_for_run(rid)
     print(st["status"])
     for t in st["tasks"]:
         checks = "".join(f"  check {c['name']}: {c['bad_rows']} bad rows" for c in t["checks"])
@@ -222,6 +177,7 @@ def run(a: argparse.Namespace) -> int:
         print(f"   {key:26} {'ok' if ok else 'MISMATCH ' + str((t.get('reads'), t.get('writes')))}")
         if not ok:
             failures.append(f"lineage {key}")
+    failures += features.check(admin, api, jid)
     print("PASS" if not failures else "FAIL: " + ", ".join(failures))
     return 1 if failures else 0
 
@@ -232,6 +188,8 @@ def main() -> int:
     r = sub.add_parser("run")
     r.add_argument("--url", default="http://127.0.0.1:8000")
     r.add_argument("--token", required=True)
+    r.add_argument("--host", help="where the databases are, when they are not on the network of LiteBricks")
+    r.add_argument("--insecure", action="store_true", help="accept any certificate (CI)")
     r.add_argument("--mysql-pass", default="lb_pw")
     r.add_argument("--pg-pass", default="lb_pw")
     r.add_argument("--mssql-pass", default="Lb_Str0ng_Pw1")
