@@ -242,14 +242,15 @@ def test_a_job_with_frames_both_ways(drt):
 
 @needs_docker
 def test_containers_of_dead_workers_are_removed(drt):
-    cmd = docker.command(drt.settings, "lb-old", "old", "gone-worker", "litebricks.sandbox.child")
+    cmd = docker.command(drt.settings, "lb-old", "old", "ours/gone-worker", "litebricks.sandbox.child")
     subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     end = time.monotonic() + 20
     while not containers() and time.monotonic() < end:
         time.sleep(0.1)
-    docker.sweep(["gone-worker"])
+    docker.sweep("ours", ["gone-worker"])
+    docker.sweep("another-litebricks", [])  # on the same Docker: it does not know our workers
     assert len(containers()) == 1
-    docker.sweep(["another"])
+    docker.sweep("ours", ["another"])
     assert containers() == []
 
 

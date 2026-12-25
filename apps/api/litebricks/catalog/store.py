@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import uuid
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -40,11 +41,15 @@ class Metastore:
         self.register_ddl(DDL)
         self.ensure_columns("lineage", dict.fromkeys(("run_id", "task_key", "path", "cell"), "TEXT"))
         self.register_ddl("CREATE INDEX IF NOT EXISTS idx_lineage_run ON lineage(run_id);")
-        if self.query_one("SELECT 1 FROM meta WHERE key='schema_version'") is None:
-            self.execute(
-                "INSERT INTO meta(key, value) VALUES ('schema_version', ?) ON CONFLICT DO NOTHING",
-                (str(SCHEMA_VERSION),),
-            )
+        self._first("schema_version", str(SCHEMA_VERSION))
+        self.installation = self._first("installation", uuid.uuid4().hex[:12])  # the same on every VM of this LiteBricks
+
+    def _first(self, key: str, value: str) -> str:
+        """The stored value; the first process ever stores its own."""
+        read = "SELECT value FROM meta WHERE key=?"
+        if self.query_one(read, (key,)) is None:
+            self.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT DO NOTHING", (key, value))
+        return self.query_one(read, (key,))["value"]
 
     def register_ddl(self, ddl: str) -> None:
         """Let other subsystems (jobs) add their tables to the same database."""

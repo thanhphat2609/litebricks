@@ -79,7 +79,7 @@ class NotebookHost:
             if settings.storage.remote:  # helper files next to the notebook
                 here = scratch / "files"
                 self.rt.workspace.fs.sync_down(folder, here)
-            env = task_env(settings, s["user"], s["id"], self.id)
+            env = task_env(self.rt, s["user"], s["id"], self.id)
             with (scratch / "kernel.log").open("ab") as out:
                 proc = popen(
                     [sys.executable, "-u", "-m", "litebricks.notebooks.kernel", s["id"], str(here)],

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ..config import Settings
+    from ..runtime import Runtime
 
 
 def worker_id(host: str, name: str | None = None, suffix: str = "") -> tuple[str, str]:
@@ -20,8 +20,9 @@ def worker_id(host: str, name: str | None = None, suffix: str = "") -> tuple[str
     return host, (name or os.environ.get("LITEBRICKS_WORKER_ID") or f"{host}-{uuid.uuid4().hex[:6]}") + suffix
 
 
-def task_env(s: Settings, user: str, task: str, worker: str) -> dict[str, str]:
+def task_env(rt: Runtime, user: str, task: str, worker: str) -> dict[str, str]:
     """Environment of a process that works as ``user``, with the memory and thread limits of this worker."""
+    s = rt.settings
     env = {
         **os.environ,
         "LITEBRICKS_HOME": str(s.home),
@@ -31,7 +32,7 @@ def task_env(s: Settings, user: str, task: str, worker: str) -> dict[str, str]:
         "POLARS_MAX_THREADS": os.environ.get("POLARS_MAX_THREADS") or str(s.duckdb_threads),
         "LITEBRICKS_SANDBOX": s.sandbox,
         "LITEBRICKS_SANDBOX_TASK": task,
-        "LITEBRICKS_SANDBOX_WORKER": worker,
+        "LITEBRICKS_SANDBOX_WORKER": f"{rt.store.installation}/{worker}",
         "PYTHONUNBUFFERED": "1",
         "PYTHONIOENCODING": "utf-8",
     }

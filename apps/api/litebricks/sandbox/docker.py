@@ -63,11 +63,13 @@ def remove(task: str) -> None:
         _docker("rm", "--force", *ids)
 
 
-def sweep(alive: Iterable[str]) -> None:
-    """Remove the containers of workers that died without cleaning up."""
-    workers = set(alive)
+def sweep(installation: str, alive: Iterable[str]) -> None:
+    """Remove the containers of workers that died without cleaning up. Another LiteBricks may use the same Docker:
+    we do not know its workers, so its containers are not ours to judge.
+    """
+    workers = {f"{installation}/{w}" for w in alive}
     out = _docker("ps", "--all", "--filter", f"label={WORKER}", "--format", f'{{{{.ID}}}} {{{{.Label "{WORKER}"}}}}')
-    dead = [i for i, _, w in (line.partition(" ") for line in out.splitlines()) if w not in workers]
+    dead = [i for i, _, w in (line.partition(" ") for line in out.splitlines()) if w.startswith(f"{installation}/") and w not in workers]
     if dead:
         log.info("Removing %s container(s) of dead workers", len(dead))
         _docker("rm", "--force", *dead)
@@ -94,7 +96,7 @@ def prepare(rt: Runtime, every: float = 60) -> None:
         while True:
             time.sleep(every)
             try:
-                sweep(w["id"] for w in rt.jobs.queue.status([])["workers"])
+                sweep(rt.store.installation, [w["id"] for w in rt.jobs.queue.status([])["workers"]])
             except Exception:  # noqa: BLE001 - e.g. a locked database; next time
                 log.exception("Could not look for old containers")
 
