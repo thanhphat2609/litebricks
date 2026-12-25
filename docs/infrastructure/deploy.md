@@ -95,6 +95,7 @@ Every other name in `multi-vm/master/.env.example` and `multi-vm/worker/.env.exa
 | Remove a worker VM | the same with fewer workers, and stop or delete the VM yourself |
 | Deploy when the server is broken | it makes a backup first; if that fails, tick **skip_backup** |
 | Stop all deploys | set `PROD_DEPLOY_ENABLED` to `false` |
+| See what is in the storage | [`check-storage.sh`](azure.md#look-inside-the-storage) |
 | Look at a VM | `ssh` to it; the files are in `/opt/litebricks/prod/multi-vm`. Do not change them there: the next deploy replaces them |
 
 Each deploy has a short break. Running tasks go back to the queue and start again, so deploy when no long job runs.

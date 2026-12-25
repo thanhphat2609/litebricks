@@ -1,6 +1,6 @@
 # Create the Azure resources
 
-One file, `infrastructure/prod/azure/main.bicep`, describes everything LiteBricks needs in Azure. One script runs it.
+One file, `infrastructure/prod/azure/main.bicep`, describes everything LiteBricks needs in Azure. One script runs it, and [another one](#look-inside-the-storage) shows what is in the storage.
 
 > CI checks that the file compiles and tests the script with a stand-in for Azure. **Nobody has run it on a real Azure account yet.**
 
@@ -43,6 +43,42 @@ The default sizes of LiteBricks are for a worker with 8 CPUs and 32 GB (`--worke
 | `LB_HEAVY_MEM` | `6g` |
 | `LB_HEAVY_DUCKDB_MEM` | `3GB` |
 | `LB_PYTHON_MEM` | `1g` |
+
+## How LiteBricks gets into the storage
+
+**There is no password or key, and nothing to set up on a VM.** `create.sh` gives the VMs an identity, and Azure lets this identity read and write the storage account.
+LiteBricks only has to know the names. They are GitHub **variables**, not secrets:
+
+| Variable | Value | Who fills it in |
+|---|---|---|
+| `AZURE_STORAGE_ACCOUNT_NAME` | the storage account | `github-secrets.sh --storage-account` |
+| `LITEBRICKS_STORAGE_URI` | `az://litebricks`: the container | nobody, this is the default |
+
+The deploy writes them on every VM. When the master cannot reach the storage, LiteBricks does not start and the deploy fails.
+
+## Look inside the storage
+
+This right is for the VMs, not for you: also the owner of the subscription cannot open the files at first. Give yourself the right to **read** them, once, in the Azure Cloud Shell:
+
+```bash
+bash infrastructure/prod/azure/check-storage.sh --allow-me
+```
+
+After some minutes, and as often as you like:
+
+```bash
+bash infrastructure/prod/azure/check-storage.sh
+```
+
+It shows the folders and every Delta table, for example:
+
+```text
+demo.gold.daily_sales      version    1     2 files        0.1 MB   2026-01-02T03:04 UTC
+```
+
+The version is the same as in **Catalog > table > History**. The number of files includes old ones that time travel still needs. You can also look in the portal: the storage account > **Data storage > Containers > litebricks**.
+
+**In a demo:** run the script, run the nightly job, and run it again. The versions went up, so the data really is in Azure.
 
 ## Save money
 
