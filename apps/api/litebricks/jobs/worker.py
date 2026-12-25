@@ -196,7 +196,7 @@ class Worker:
 
     def _env(self, claim: Claim) -> dict[str, str]:
         return {
-            **task_env(self.settings, claim.run["run_as"], claim.lease, self.id),
+            **task_env(self.rt, claim.run["run_as"], claim.lease, self.id),
             "LITEBRICKS_RUN_ID": claim.run["id"],
             "LITEBRICKS_JOB_ID": claim.run["job_id"],
             "LITEBRICKS_TASK_KEY": claim.key,

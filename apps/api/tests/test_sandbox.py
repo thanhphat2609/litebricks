@@ -13,6 +13,7 @@ from test_jobs import T, log, script
 from test_notebooks import cells, wait_idle
 
 from litebricks.errors import BadRequest, PermissionDenied
+from litebricks.jobs.process import task_env
 from litebricks.notebooks.format import Cell, dump
 from litebricks.notebooks.runner import CellError, NotebookRunner
 from litebricks.runtime import Runtime
@@ -118,6 +119,18 @@ def test_docker_command_gives_nothing_away(rt):
     for part in ("--read-only", "--cap-drop ALL", "no-new-privileges", "--memory 2g", "--network litebricks-sandbox"):
         assert part in cmd
     assert "--volume" not in cmd and " -v " not in cmd and "docker.sock" not in cmd and "KEY" not in cmd
+
+
+def test_a_container_says_which_installation_it_belongs_to(tmp_path, new_metastore):
+    ids = []
+    for home in ("one", "one", "two"):
+        if home == "two":
+            new_metastore()
+        rt = Runtime.open(tmp_path / home)
+        ids.append(rt.store.installation)
+        assert task_env(rt, "an", "t", "w")["LITEBRICKS_SANDBOX_WORKER"] == f"{ids[-1]}/w"
+        rt.close()
+    assert ids[0] == ids[1] != ids[2]
 
 
 # ================================================================ with real containers
@@ -242,14 +255,15 @@ def test_a_job_with_frames_both_ways(drt):
 
 @needs_docker
 def test_containers_of_dead_workers_are_removed(drt):
-    cmd = docker.command(drt.settings, "lb-old", "old", "gone-worker", "litebricks.sandbox.child")
+    cmd = docker.command(drt.settings, "lb-old", "old", "ours/gone-worker", "litebricks.sandbox.child")
     subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     end = time.monotonic() + 20
     while not containers() and time.monotonic() < end:
         time.sleep(0.1)
-    docker.sweep(["gone-worker"])
+    docker.sweep("ours", ["gone-worker"])
+    docker.sweep("another-litebricks", [])  # on the same Docker: it does not know our workers
     assert len(containers()) == 1
-    docker.sweep(["another"])
+    docker.sweep("ours", ["another"])
     assert containers() == []
 
 
